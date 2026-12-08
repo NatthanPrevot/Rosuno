@@ -1381,9 +1381,11 @@ export function createRenderMemoizedReads(
   };
 }
 
-// Collects the questions asked in one tick and answers them with one call
-// (one question at a time when the port has no batched read). An answer that
-// is not one per question leaves each question unreadable.
+// Collects the questions asked in one tick and answers them with one call per
+// CAPABILITY_BATCH_LIMIT questions. Without a batched read, or when a batched
+// call answers nothing readable (for example before its migration is applied),
+// each question of that chunk is asked on its own. An answer that is not one
+// per question leaves each question unreadable.
 export function createCapabilityBatch(
   base: () => Promise<ConfigurationReads | null>,
 ): (question: CapabilityQuestion) => Promise<CapabilityAnswer> {
@@ -1391,6 +1393,44 @@ export function createCapabilityBatch(
     readonly question: CapabilityQuestion;
     readonly settle: (answer: CapabilityAnswer) => void;
   }[] = [];
+  const oneByOne = (
+    reads: ConfigurationReads,
+    questions: readonly CapabilityQuestion[],
+  ): Promise<readonly CapabilityAnswer[]> =>
+    Promise.all(
+      questions.map((question) =>
+        reads.holdsCapability(
+          question.capability,
+          question.jurisdictionId,
+          question.anyJurisdiction,
+        ),
+      ),
+    );
+  const answerChunk = async (
+    reads: ConfigurationReads,
+    questions: readonly CapabilityQuestion[],
+  ): Promise<readonly CapabilityAnswer[]> => {
+    const unreadable = questions.map(() => UNREADABLE_CAPABILITY);
+    try {
+      let batched: unknown = null;
+      if (typeof reads.holdsCapabilities === "function") {
+        batched = await reads.holdsCapabilities(questions);
+      }
+      const usable =
+        Array.isArray(batched) &&
+        batched.length === questions.length &&
+        batched.some(
+          (answer: CapabilityAnswer | null | undefined) =>
+            answer?.kind === "answer",
+        );
+      const answers = usable ? batched : await oneByOne(reads, questions);
+      return Array.isArray(answers) && answers.length === questions.length
+        ? (answers as readonly CapabilityAnswer[])
+        : unreadable;
+    } catch {
+      return unreadable;
+    }
+  };
   const flush = async () => {
     const asked = waiting;
     waiting = [];
@@ -1401,20 +1441,22 @@ export function createCapabilityBatch(
       const reads = await base();
       if (reads !== null) {
         const questions = asked.map((entry) => entry.question);
-        const batched =
-          typeof reads.holdsCapabilities === "function"
-            ? await reads.holdsCapabilities(questions)
-            : await Promise.all(
-                questions.map((question) =>
-                  reads.holdsCapability(
-                    question.capability,
-                    question.jurisdictionId,
-                    question.anyJurisdiction,
-                  ),
-                ),
-              );
-        if (Array.isArray(batched) && batched.length === asked.length) {
-          answers = batched;
+        const chunks: Promise<readonly CapabilityAnswer[]>[] = [];
+        for (
+          let start = 0;
+          start < questions.length;
+          start += CAPABILITY_BATCH_LIMIT
+        ) {
+          chunks.push(
+            answerChunk(
+              reads,
+              questions.slice(start, start + CAPABILITY_BATCH_LIMIT),
+            ),
+          );
+        }
+        const settled = (await Promise.all(chunks)).flat();
+        if (settled.length === asked.length) {
+          answers = settled;
         }
       }
     } catch {

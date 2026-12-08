@@ -59,10 +59,7 @@ function urlOf(input: RequestInfo | URL): URL | null {
   }
 }
 
-function headerPairsOf(
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): string[] {
+function headerPairsOf(input: RequestInfo | URL, init?: RequestInit): string[] {
   const merged = new Headers(
     typeof Request !== "undefined" && input instanceof Request
       ? input.headers
@@ -91,18 +88,17 @@ export function readKeyOf(
   if (method !== "GET") return null;
   if (!(path.startsWith("/rest/v1/") || path === "/auth/v1/user")) return null;
   if (init?.body !== undefined && init.body !== null) return null;
-  return [method, url.href, headerPairsOf(input, init).join("\n")].join(
-    "\n\n",
-  );
+  return [method, url.href, headerPairsOf(input, init).join("\n")].join("\n\n");
 }
 
 function responseOf(snapshot: Snapshot): Response {
   return new Response(snapshot.body.slice(0), {
     status: snapshot.status,
     statusText: snapshot.statusText,
-    headers: snapshot.headers.map(
-      ([name, value]): [string, string] => [name, value],
-    ),
+    headers: snapshot.headers.map(([name, value]): [string, string] => [
+      name,
+      value,
+    ]),
   });
 }
 

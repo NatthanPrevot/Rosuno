@@ -217,3 +217,219 @@ test("7. the attorney's following pages refresh when the incoming Requests or th
   // The poll carries the stamp.
   assert.match(read("app/attorney/requests/actions.ts"), /resolveWorkspaceStamp\(ATTORNEY_REQUEST_SOURCES\),/);
 });
+
+// --- Batched staff capability answers ----------------------------------------
+
+const { createCapabilityBatch, createConfigurationReads, createRenderMemoizedReads } =
+  await import("../src/infrastructure/staff/staff-configuration-adapter.ts");
+const { resolveWorkspaceStamp } = await import("../src/application/attorney-requests.ts");
+
+const UUID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const GRANTED = { kind: "answer", granted: true };
+const DENIED = { kind: "answer", granted: false };
+const UNREADABLE = { kind: "unreadable" };
+
+function rpcClient(answer) {
+  const log = [];
+  const client = {
+    rpc(name, args) {
+      log.push([name, args]);
+      return { then: (resolve, reject) => Promise.resolve(answer(name, args)).then(resolve, reject) };
+    },
+    from() {
+      throw new Error("no table read expected");
+    },
+  };
+  return { client, log };
+}
+
+// A port whose single question grants exactly the capabilities in `held`.
+function fakeReads({ held = [], batched, single } = {}) {
+  const calls = { single: 0, batched: 0 };
+  const reads = {
+    holdsCapability: async (capability) => {
+      calls.single += 1;
+      return single ? single(capability) : held.includes(capability) ? GRANTED : DENIED;
+    },
+  };
+  if (batched !== undefined) {
+    reads.holdsCapabilities = async (questions) => {
+      calls.batched += 1;
+      return batched(questions);
+    };
+  }
+  return { reads, calls };
+}
+
+const Q = (capability, jurisdictionId = null, anyJurisdiction = false) => ({
+  capability,
+  jurisdictionId,
+  anyJurisdiction,
+});
+
+test("8. the questions of one tick go out as one batched call and each gets its own answer, in order", async () => {
+  const { reads, calls } = fakeReads({
+    batched: (questions) =>
+      questions.map((q) => (q.capability === "manage_attorney_verification" ? GRANTED : DENIED)),
+  });
+  const ask = createCapabilityBatch(async () => reads);
+  const answers = await Promise.all([
+    ask(Q("manage_policy_configuration")),
+    ask(Q("manage_attorney_verification", UUID(1))),
+    ask(Q("manage_staff_capabilities", null, true)),
+  ]);
+  assert.deepEqual(answers, [DENIED, GRANTED, DENIED]);
+  assert.deepEqual(calls, { single: 0, batched: 1 });
+  // A later tick is a new call.
+  assert.deepEqual(await ask(Q("manage_attorney_verification")), GRANTED);
+  assert.equal(calls.batched, 2);
+});
+
+test("9. a batch of the wrong length, one that throws, or no port leaves every question unreadable; nothing is ever granted by default", async () => {
+  for (const batched of [
+    (questions) => questions.slice(1).map(() => GRANTED),
+    () => {
+      throw new Error("synthetic");
+    },
+    () => "granted",
+  ]) {
+    // The single question also fails, so no fallback can grant anything.
+    const { reads } = fakeReads({ batched, single: () => UNREADABLE });
+    const ask = createCapabilityBatch(async () => reads);
+    assert.deepEqual(
+      await Promise.all([ask(Q("manage_attorney_verification")), ask(Q("manage_financial_operations"))]),
+      [UNREADABLE, UNREADABLE],
+    );
+  }
+  const ask = createCapabilityBatch(async () => null);
+  assert.deepEqual(await ask(Q("manage_attorney_verification")), UNREADABLE);
+  const throwing = createCapabilityBatch(async () => {
+    throw new Error("synthetic");
+  });
+  assert.deepEqual(await throwing(Q("manage_attorney_verification")), UNREADABLE);
+});
+
+test("10. without a batched read, or when the batched call answers nothing readable (its migration not yet applied), each question is asked on its own", async () => {
+  const plain = fakeReads({ held: ["manage_attorney_verification"] });
+  const ask = createCapabilityBatch(async () => plain.reads);
+  assert.deepEqual(
+    await Promise.all([ask(Q("manage_attorney_verification")), ask(Q("manage_financial_operations"))]),
+    [GRANTED, DENIED],
+  );
+  assert.equal(plain.calls.single, 2);
+  const missing = fakeReads({
+    held: ["manage_financial_operations"],
+    batched: (questions) => questions.map(() => UNREADABLE),
+  });
+  const askMissing = createCapabilityBatch(async () => missing.reads);
+  assert.deepEqual(
+    await Promise.all([askMissing(Q("manage_attorney_verification")), askMissing(Q("manage_financial_operations"))]),
+    [DENIED, GRANTED],
+  );
+  assert.deepEqual(missing.calls, { single: 2, batched: 1 });
+});
+
+test("11. more than 64 questions in one tick go out in chunks of at most 64", async () => {
+  const sizes = [];
+  const { reads } = fakeReads({
+    batched: (questions) => {
+      sizes.push(questions.length);
+      return questions.map(() => DENIED);
+    },
+  });
+  const ask = createCapabilityBatch(async () => reads);
+  const answers = await Promise.all(
+    Array.from({ length: 130 }, (_, i) => ask(Q("manage_attorney_verification", UUID(i + 1)))),
+  );
+  assert.equal(answers.length, 130);
+  assert.ok(answers.every((a) => a.kind === "answer" && a.granted === false));
+  assert.deepEqual(sizes, [64, 64, 2]);
+});
+
+test("12. outside a render each question is still asked on its own (no request cache, no batch)", async () => {
+  const { reads, calls } = fakeReads({
+    held: ["manage_attorney_verification"],
+    batched: (questions) => questions.map(() => GRANTED),
+  });
+  const port = await createRenderMemoizedReads(async () => reads)();
+  assert.deepEqual(await port.holdsCapability("manage_financial_operations", null, false), DENIED);
+  assert.deepEqual(await port.holdsCapability("manage_attorney_verification", null, false), GRANTED);
+  assert.deepEqual(calls, { single: 2, batched: 0 });
+});
+
+test("13. the adapter sends only well-formed questions, with exact arrays, and accepts only one boolean per question sent", async () => {
+  let reply = { data: [true, false], error: null };
+  const { client, log } = rpcClient(() => reply);
+  const reads = await createConfigurationReads(async () => client, 50)();
+  const questions = [
+    Q("manage_policy_configuration", UUID(5), false),
+    Q("not_a_capability"),
+    Q("manage_attorney_verification", "not-a-uuid"),
+    Q("manage_staff_capabilities", null, true),
+  ];
+  assert.deepEqual(await reads.holdsCapabilities(questions), [
+    GRANTED,
+    UNREADABLE,
+    UNREADABLE,
+    DENIED,
+  ]);
+  assert.deepEqual(log, [
+    [
+      "staff_capability_answers",
+      {
+        p_capabilities: ["manage_policy_configuration", "manage_staff_capabilities"],
+        p_jurisdictions: [UUID(5), null],
+        p_any_jurisdiction: [false, true],
+      },
+    ],
+  ]);
+  for (const bad of [
+    { data: [true], error: null },
+    { data: [true, "false"], error: null },
+    { data: null, error: null },
+    { data: [true, true], error: { message: "synthetic" } },
+  ]) {
+    reply = bad;
+    assert.deepEqual(
+      await reads.holdsCapabilities([Q("manage_attorney_verification"), Q("manage_financial_operations")]),
+      [UNREADABLE, UNREADABLE],
+    );
+  }
+  // Nothing well formed, or more than 64, is never sent.
+  log.length = 0;
+  assert.deepEqual(await reads.holdsCapabilities([Q("nope")]), [UNREADABLE]);
+  assert.equal(
+    (await reads.holdsCapabilities(Array.from({ length: 65 }, () => Q("manage_attorney_verification"))))
+      .length,
+    65,
+  );
+  assert.equal(log.length, 0);
+});
+
+test("14. the workspace stamp is accepted only as a 32-hex digest; anything else is no stamp", async () => {
+  const sources = (answer) => ({ reads: async () => ({ stamp: async () => answer }) });
+  const digest = "0123456789abcdef0123456789abcdef";
+  assert.equal(await resolveWorkspaceStamp(sources({ kind: "answer", stamp: digest })), digest);
+  for (const answer of [
+    { kind: "answer", stamp: null },
+    { kind: "answer", stamp: digest.toUpperCase() },
+    { kind: "answer", stamp: `${digest}0` },
+    { kind: "answer", stamp: 42 },
+    { kind: "unreadable" },
+    null,
+  ]) {
+    assert.equal(await resolveWorkspaceStamp(sources(answer)), null, JSON.stringify(answer));
+  }
+  assert.equal(await resolveWorkspaceStamp({ reads: async () => null }), null);
+  assert.equal(await resolveWorkspaceStamp({ reads: async () => ({}) }), null);
+  assert.equal(
+    await resolveWorkspaceStamp({
+      reads: async () => ({
+        stamp: async () => {
+          throw new Error("synthetic");
+        },
+      }),
+    }),
+    null,
+  );
+});

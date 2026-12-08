@@ -4332,6 +4332,32 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies of consultation_time_change_states (v_pending without the coalesce) and public_attorney_booking_starts (one call bounded at 1000) and its earlier comment, may restore the earlier body of attorney_requests_resolved (the slot from the Hold only), and may drop notification_request_expired_email (the request_expired email then falls back to its neutral wording).",
       "depends_on": ["20261224050000_dev_001_p3_attorney_time_change_reads"]
+    },
+    {
+      "migration_id": "20261226010000_dev_001_performance_batched_reads",
+      "migration_kind": "product",
+      "sequence": 159,
+      "artifact_path": "supabase/migrations/20261226010000_dev_001_performance_batched_reads.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may drop staff_capability_answers and attorney_workspace_stamp; the application then asks each staff capability on its own and the attorney's listing pages refresh on their timer.",
+      "depends_on": ["20261225010000_dev_001_final_retest_corrections"]
     }
   ]
 }

@@ -475,9 +475,7 @@ export default async function RequestPage({
       ? "Payment deadline"
       : "Response deadline";
   const paymentState =
-    latest !== null &&
-    unpaidEnded &&
-    latest.state === "pending_authorization"
+    latest !== null && unpaidEnded && latest.state === "pending_authorization"
       ? PAYMENT_NOT_COMPLETED
       : latest === null
         ? null
