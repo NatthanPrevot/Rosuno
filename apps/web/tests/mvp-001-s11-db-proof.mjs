@@ -2691,6 +2691,9 @@ const EXPECTED_TRIGGERS = [
   "consultations.consultations_payment_consistency",
   "consultations.consultations_relationship_consistency",
   "consultations.consultations_set_updated_at",
+  // DEV-001 release 6 staging fixes, P3 (20261224020000): a pending time
+  // change closed when its Consultation leaves scheduled.
+  "consultations.consultations_time_change_end",
   "legal_holds.legal_holds_integrity",
   "legal_holds.legal_holds_no_truncate",
   "legal_holds.legal_holds_record_guard",
@@ -2793,7 +2796,7 @@ async function migrationChecks() {
         "0",
       );
       const constraints = sql(
-        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
+        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'notifications_type_v8_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
       );
       assert.equal(
         constraints,
@@ -2826,8 +2829,11 @@ async function migrationChecks() {
           // timing reads and notifications migration (20261222050000)
           // replaces it by the v7 one (every v6 pair, consultation_joinable,
           // consultation_flagged and consultation_started; checked by the
-          // same proof, P2-13).
-          "notifications.notifications_type_v7_check",
+          // same proof, P2-13). DEV-001 release 6 staging fixes re-pin (P3):
+          // the later registered time-change notifications migration
+          // (20261224030000) replaces it by the v8 one (every v7 pair and the
+          // four time-change pairs; checked by the time change proof, P3-12).
+          "notifications.notifications_type_v8_check",
           "reviews.reviews_client_id_fkey",
           "reviews.reviews_consultation_id_fkey",
           "reviews.reviews_consultation_id_key",
@@ -3481,9 +3487,13 @@ async function cancellationChecks() {
           "payment_transaction",
         ],
       );
+      // DEV-001 release 6 staging fixes re-pin (P3, 20261224040000): the
+      // context also records the first Booking's start, the accepted moves
+      // and the pending time change (none here; checked by the time change
+      // proof, P3-9). No money key is added.
       assert.equal(
         keysOf(item.evidence),
-        "cancellation_policy_version_id,cancelled_by,consultation_state_before,outcome_code,payment_matrix_rows,payment_state,refund_policy_version_id,request_path,seconds_before_scheduled_start",
+        "booking_supersessions,cancellation_policy_version_id,cancelled_by,consultation_state_before,original_booking_starts_at,outcome_code,payment_matrix_rows,payment_state,refund_policy_version_id,request_path,seconds_before_scheduled_start,time_change_id,time_change_pending",
       );
       assert.deepEqual(
         [
@@ -7211,8 +7221,11 @@ async function notificationChecks() {
         // and payment_review_opened. DEV-001 release 6 staging fixes re-pin
         // (P2): the timing reads and notifications migration
         // (20261222050000) adds consultation_joinable, consultation_flagged
-        // and consultation_started.
-        ["t", "f", "f", "24"],
+        // and consultation_started. DEV-001 release 6 staging fixes re-pin
+        // (P3): the time-change notifications migration (20261224030000)
+        // adds time_change_requested, time_change_accepted,
+        // time_change_not_accepted and time_change_withdrawn.
+        ["t", "f", "f", "28"],
       );
       return observed;
     },

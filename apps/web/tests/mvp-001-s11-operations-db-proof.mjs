@@ -3035,8 +3035,12 @@ const CATALOG_QUERIES = Object.freeze({
   // notifications_type_v7_check, the timing reads and notifications
   // migration's replacement of the v6 check with every v6 pair and the three
   // new pairs (checked by the same proof, P2-13).
+  // DEV-001 release 6 staging fixes re-pin (P3): and
+  // notifications_type_v8_check, the time-change notifications migration's
+  // replacement of the v7 check with every v7 pair and the four time-change
+  // pairs (checked by the time change proof, P3-12).
   constraints:
-    "select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'licenses_jurisdiction_id_license_number_key');",
+    "select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'notifications_type_v8_check', 'licenses_jurisdiction_id_license_number_key');",
   indexes:
     "select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname <> 'licenses_jurisdiction_id_license_number_key';",
   policies:
@@ -3289,6 +3293,10 @@ const RELEASE6_RELATIONS = Object.freeze([
   "consultation_end_proposals",
   "consultation_end_records",
   "consultation_presence_spans",
+  // DEV-001 release 6 staging fixes, P3 (20261224010000): the time changes
+  // (their guard, conflict, no-truncate and notification triggers; no
+  // policy, no API grant; checked by the time change proof, P3-1a).
+  "consultation_time_changes",
   "consultation_timings",
   "credential_type_options",
   "notification_preferences",
@@ -3321,6 +3329,12 @@ const RELEASE6_INDEXES = Object.freeze([
   "consultation_end_records_pkey",
   "consultation_presence_spans_latest_idx",
   "consultation_presence_spans_pkey",
+  "consultation_time_changes_attorney_pending_idx",
+  "consultation_time_changes_client_pending_idx",
+  "consultation_time_changes_consultation_idx",
+  "consultation_time_changes_one_pending_idx",
+  "consultation_time_changes_pkey",
+  "consultation_time_changes_range_gist_idx",
   "consultation_timings_pkey",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
@@ -3353,10 +3367,21 @@ const RELEASE6_TRIGGERS = Object.freeze([
   "consultation_end_records.consultation_end_records_no_truncate",
   "consultation_presence_spans.consultation_presence_spans_guard",
   "consultation_presence_spans.consultation_presence_spans_no_truncate",
+  // DEV-001 release 6 staging fixes re-pin (P3, 20261224010000 to
+  // 20261224030000): the time changes' guard, composition, conflict,
+  // no-truncate and notification triggers, and the trigger that closes a
+  // pending change when its Consultation leaves scheduled (checked by the
+  // time change proof, P3-1a and P3-9).
+  "consultation_time_changes.consultation_time_changes_change_guard",
+  "consultation_time_changes.consultation_time_changes_composition_guard",
+  "consultation_time_changes.consultation_time_changes_conflict_guard",
+  "consultation_time_changes.consultation_time_changes_no_truncate",
+  "consultation_time_changes.consultation_time_changes_notification_events",
   "consultation_timings.consultation_timings_guard",
   "consultation_timings.consultation_timings_no_truncate",
   "consultation_timings.consultation_timings_start_check",
   "consultations.consultations_a_timing_create",
+  "consultations.consultations_time_change_end",
   "credential_type_options.credential_type_options_guard",
   "credential_type_options.credential_type_options_no_truncate",
   // DEV-001 release 6 staging fixes (P4, 20261221060000) re-pin: the payment
@@ -3379,7 +3404,7 @@ const CATALOG_QUERIES_BEFORE_PS_A6 = Object.freeze({
   ...CATALOG_QUERIES,
   relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_RELATIONS, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_RELATIONS, ...RELEASE6_INDEXES])});`,
   columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement') and not (table_name = 'users' and column_name in (${psA6List([...RELEASE5_USER_COLUMNS, ...RELEASE6_USER_COLUMNS])})) and not (table_name = 'licenses' and column_name = 'withdrawn_at');`,
-  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
+  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'notifications_type_v8_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
   indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_INDEXES])});`,
   policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])});`,
   types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`), ...READ_MARKER_RELATIONS, ...READ_MARKER_RELATIONS.map((n) => `_${n}`), ...RELEASE5_RELATIONS, ...RELEASE5_RELATIONS.map((n) => `_${n}`), ...RELEASE6_RELATIONS, ...RELEASE6_RELATIONS.map((n) => `_${n}`)])});`,

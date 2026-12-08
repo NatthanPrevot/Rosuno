@@ -1827,6 +1827,11 @@ const EXPECTED_TRIGGERS = [
   "consultations.consultations_payment_consistency",
   "consultations.consultations_relationship_consistency",
   "consultations.consultations_set_updated_at",
+  // DEV-001 release 6 staging fixes re-pin (P3): exactly the trigger of the
+  // later registered time-change commands migration (20261224020000) that
+  // closes a pending time change when its Consultation leaves scheduled
+  // (checked by the time change proof, P3-9).
+  "consultations.consultations_time_change_end",
   "messages.messages_no_truncate",
   "messages.messages_record_guard",
   "messages.messages_relationship_consistency",

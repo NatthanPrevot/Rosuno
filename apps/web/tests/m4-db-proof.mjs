@@ -1565,6 +1565,10 @@ function probes() {
           "attorney_create_availability_rule:v",
           "attorney_create_blackout:v",
           "attorney_deactivate_availability_rule:v",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "attorney_decide_time_change:v",
           "attorney_decline_request:v",
           // DEV-001 pass 5 (20261203010000-030000): the practice-area functions
           // (authenticated, aal2; the public read anon too), which write only the
@@ -1676,6 +1680,10 @@ function probes() {
           "attorney_submit_application:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_submit_practice_area_request:v",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "attorney_time_changes:s",
           // DEV-001 release 6 staging fixes (see attorney_set_time_zone above).
           "attorney_time_zone:s",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the attorney's offer
@@ -1804,6 +1812,10 @@ function probes() {
           // MVP-001 S6 re-pin (20261122020000): the client's request review
           // read (authenticated only), which writes nothing.
           "client_request_review:s",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "client_request_time_change:v",
           // DEV-001 (20261129010000): four participant and finance reads
           // (authenticated; stable), which write nothing.
           "client_requests:s",
@@ -1823,6 +1835,10 @@ function probes() {
           // consultation (authenticated; the authorization of
           // client_requests), stable, which writes nothing.
           "client_talk_now_consultation:s",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "client_time_change_starts:s",
           // DEV-001 release 6 staging fixes, P4 (20261221020000): the attorney's own
           // scheduling settings, the client's time zone and notification preferences
           // (authenticated; writes change only the four P4 relations and audit
@@ -1830,6 +1846,10 @@ function probes() {
           "client_time_zone:s",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "client_withdraw_data_request:v",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "client_withdraw_time_change:v",
           // MVP-001 S11 (20261127060000): the complainant's own Complaint Cases
           // (authenticated), and a participant's complaint intake, which writes
           // only one Complaint Case, the complainant's Notifications and an
@@ -1911,6 +1931,10 @@ function probes() {
           "consultation_stop_waiting:v",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "consultation_threads:s",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "consultation_time_change_states:s",
           // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
           // the Talk Now timing trigger (no API role); writes only the P2 relations, Consultations and their facts; no M4 relation.
           "consultation_timing_create_on_ready:v",
@@ -2308,6 +2332,10 @@ function probes() {
           // payment id for finance staff (authenticated, aal2, global
           // manage_financial_operations), stable, which writes nothing.
           "staff_consultation_payment:s",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "staff_consultation_time_changes:s",
           // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
           // one Consultation's timing facts for operations staff (authenticated, aal2), stable, which writes nothing; writes only the P2 relations, Consultations and their facts; no M4 relation.
           "staff_consultation_timing:s",
@@ -2565,6 +2593,10 @@ function probes() {
           "staff_upload_site_appearance_asset:v",
           // DEV-001 pass 18g (see staff_begin_authenticator_email_check above).
           "staff_verify_authenticator_email_code:v",
+          // DEV-001 release 6 staging fixes (P3) re-pin (20261224020000,
+          // 20261224030000): the time-change commands and reads and the
+          // notification trigger; none writes an M4 relation // DEV-001
+          "time_change_notification_events:v",
         ].join(","),
       );
       assert.equal(

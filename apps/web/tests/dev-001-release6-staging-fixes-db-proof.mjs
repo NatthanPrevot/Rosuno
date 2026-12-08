@@ -5922,7 +5922,7 @@ function msStart(attorney, jurisdiction, hours) {
 
 async function p4ModelSChecks() {
   await check(
-    "MS-P4-1 the model's arithmetic on fixed spans: a weekly schedule becomes absolute spans on the attorney's clock (a span whose boundary falls in a daylight-saving gap or overlap is dropped for that date), working seconds and reach count only working time, and the model gives exactly the reference values (the overnight cap holding the deadline to the next morning's first working hour; a cut-off with too little working time is not offered)",
+    "MS-P4-1 the model's arithmetic on fixed spans: a weekly schedule becomes absolute spans on the attorney's clock (a span whose boundary falls in a daylight-saving gap is dropped for that date; DEV-001 release 6 staging fixes P3 re-pin: a boundary in an overlap is its first occurrence), working seconds and reach count only working time, and the model gives exactly the reference values (the overnight cap holding the deadline to the next morning's first working hour; a cut-off with too little working time is not offered)",
     () => {
       const week = {
         mon: [["09:00", "17:00"]],
@@ -5938,8 +5938,11 @@ async function p4ModelSChecks() {
         ),
         '{["2026-12-07 14:00:00+00","2026-12-07 22:00:00+00"),["2026-12-08 14:00:00+00","2026-12-08 17:00:00+00"),["2026-12-08 18:00:00+00","2026-12-09 05:00:00+00")}',
       );
-      // 2026-03-08 02:00 does not exist in New York; 2026-11-01 01:00 is
-      // ambiguous: each span is dropped for that date only.
+      // 2026-03-08 02:00 does not exist in New York: the span is dropped for
+      // that date only. DEV-001 release 6 staging fixes (P3, 20261224010000)
+      // re-pin: 2026-11-01 01:30 occurs twice and is its first occurrence
+      // (01:30 EDT, 05:30Z), as the availability expansion takes it
+      // (20261223020000); the span is no longer dropped.
       assert.equal(
         B(
           `select public.scheduling_weekly_spans('{"sun": [["02:30", "04:00"], ["10:00", "11:00"]]}'::jsonb, 'America/New_York', '2026-03-08 00:00Z', '2026-03-09 00:00Z')::text;`,
@@ -5950,7 +5953,7 @@ async function p4ModelSChecks() {
         B(
           `select public.scheduling_weekly_spans('{"sun": [["01:30", "03:00"], ["10:00", "11:00"]]}'::jsonb, 'America/New_York', '2026-11-01 00:00Z', '2026-11-02 00:00Z')::text;`,
         ),
-        '{["2026-11-01 15:00:00+00","2026-11-01 16:00:00+00")}',
+        '{["2026-11-01 05:30:00+00","2026-11-01 08:00:00+00"),["2026-11-01 15:00:00+00","2026-11-01 16:00:00+00")}',
       );
       assert.equal(
         B(

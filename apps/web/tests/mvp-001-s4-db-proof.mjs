@@ -2744,11 +2744,16 @@ async function holdChecks() {
         assert.equal(holdRow(held.hold).release_reason, "expired");
         assert.equal(requestRow(held.request).state, "expired");
       }
+      // DEV-001 release 6 staging fixes (P3, 20261224020000) re-pin: the
+      // sweep's answer also counts the due time changes it lapsed and the
+      // busy attorneys it skipped for them (none here).
       assert.deepEqual(
         JSON.parse(sql("select public.scheduling_expiry_sweep()::text;")),
         {
           expired: 0,
           busy: 0,
+          time_changes_busy: 0,
+          time_changes_lapsed: 0,
         },
       );
     },
@@ -3697,7 +3702,12 @@ async function integrityChecks() {
       const booking = world.booked.booking;
       for (const [statement, state] of [
         [`delete from public.bookings where id = '${booking}';`, "55000"],
-        ["truncate public.bookings;", "55000"],
+        // DEV-001 release 6 staging fixes (P3, 20261224010000) re-pin: a
+        // plain truncate is now refused first by the foreign keys of
+        // consultation_time_changes (0A000); with cascade it reaches the
+        // no-truncate guards and is refused (55000).
+        ["truncate public.bookings;", "0A000"],
+        ["truncate public.bookings cascade;", "55000"],
         [
           `update public.bookings set starts_at = starts_at + interval '1 minute' where id = '${booking}';`,
           "55000",

@@ -1183,6 +1183,13 @@ async function migrationChecks() {
           "consultation_joinable",
           "consultation_flagged",
           "consultation_started",
+          // DEV-001 release 6 staging fixes (P3,
+          // 20261224030000_dev_001_p3_time_change_notifications): appended
+          // later.
+          "time_change_requested",
+          "time_change_accepted",
+          "time_change_not_accepted",
+          "time_change_withdrawn",
         ].join(","),
       );
       return detail;

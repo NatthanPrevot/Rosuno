@@ -2044,8 +2044,12 @@ async function migrationChecks() {
         // release 6 staging fixes re-pin (P2): and exactly the Talk Now
         // timing trigger of the later registered timing engine migration
         // (20261222020000; checked by the DEV-001 release 6 staging fixes
-        // proof, P2-7a).
-        "consultations_a_timing_create,consultations_change_guard,consultations_media_lifecycle,consultations_no_truncate,consultations_notification_events,consultations_outcome_notification_events,consultations_outcome_vocabulary,consultations_payment_consistency,consultations_relationship_consistency,consultations_set_updated_at,media_rooms_change_guard,media_rooms_no_truncate,media_sessions_change_guard,media_sessions_no_truncate,session_participation_records_append_only,session_participation_records_no_truncate,session_participation_records_participant_consistency",
+        // proof, P2-7a). DEV-001 release 6 staging fixes re-pin (P3): and
+        // exactly the trigger of the later registered time-change commands
+        // migration (20261224020000) that closes a pending time change when
+        // its Consultation leaves scheduled (checked by the time change
+        // proof, P3-9).
+        "consultations_a_timing_create,consultations_change_guard,consultations_media_lifecycle,consultations_no_truncate,consultations_notification_events,consultations_outcome_notification_events,consultations_outcome_vocabulary,consultations_payment_consistency,consultations_relationship_consistency,consultations_set_updated_at,consultations_time_change_end,media_rooms_change_guard,media_rooms_no_truncate,media_sessions_change_guard,media_sessions_no_truncate,session_participation_records_append_only,session_participation_records_no_truncate,session_participation_records_participant_consistency",
       );
     },
   );
