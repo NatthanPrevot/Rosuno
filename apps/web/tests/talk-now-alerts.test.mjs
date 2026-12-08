@@ -278,7 +278,10 @@ test("DEV-001: a Talk Now alert never stays on the screen after its Request is d
   const alerts = codeOf(read("src/presentation/talk-now-alerts.ts"));
   // The desktop alert is tracked, closed with the workspace alert and at the
   // Request's deadline at the latest.
-  assert.match(alerts, /notices\.set\(entry\.id, notice\)/);
+  assert.match(
+    alerts,
+    /notices = \[\.\.\.notices, \{ id: entry\.id, notice \}\]/,
+  );
   assert.match(alerts, /export function closeTalkNowNotices\(\)/);
   assert.match(alerts, /closeNotice\(entry\.id\)/);
   // Every place the workspace restores the title also closes the alerts.

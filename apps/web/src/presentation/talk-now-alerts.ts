@@ -208,21 +208,22 @@ function chime(): void {
 
 // The desktop alerts still on the screen, by Request, and how long one stays
 // when the Request names no deadline.
-const notices = new Map<string, Notification>();
+let notices: readonly { readonly id: string; readonly notice: Notification }[] =
+  [];
 const NOTICE_MAX_MS = 300_000;
 
 function closeNotice(id: string): void {
-  const notice = notices.get(id);
-  if (notice !== undefined) {
-    notices.delete(id);
-    notice.close();
+  const mine = notices.filter((held) => held.id === id);
+  notices = notices.filter((held) => held.id !== id);
+  for (const held of mine) {
+    held.notice.close();
   }
 }
 
 // Closes every desktop alert this tab raised for a Talk Now Request.
 export function closeTalkNowNotices(): void {
-  for (const id of [...notices.keys()]) {
-    closeNotice(id);
+  for (const held of notices) {
+    closeNotice(held.id);
   }
 }
 
@@ -255,9 +256,9 @@ function desktopNotification(
     // decided, past its deadline or the attorney is in the consultation: it is
     // closed with the workspace's own alert and, at the latest, at the
     // Request's response deadline.
-    notices.set(entry.id, notice);
+    notices = [...notices, { id: entry.id, notice }];
     notice.onclose = () => {
-      notices.delete(entry.id);
+      notices = notices.filter((held) => held.notice !== notice);
     };
     const deadline = entry.decideBy === null ? NaN : Date.parse(entry.decideBy);
     window.setTimeout(
