@@ -4167,6 +4167,117 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies and comments of scheduling_expand_availability (scheduling_local_instant for the local start and end), consultation_availability_windows (its own expansion through consultation_local_instant_first) and scheduling_set_rule_windows (scheduling_local_instant), and the earlier comment of consultation_local_instant_first.",
       "depends_on": ["20261223010000_dev_001_attorney_scheduling_zone_public"]
+    },
+    {
+      "migration_id": "20261224010000_dev_001_p3_time_change_relation_and_slot_checks",
+      "migration_kind": "product",
+      "sequence": 153,
+      "artifact_path": "supabase/migrations/20261224010000_dev_001_p3_time_change_relation_and_slot_checks.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261207-DEV-001-PROGRAM-RELATIONS-AND-SCHEDULING-SYSTEM"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may drop the consultation_time_changes relation (once no row exists), its guard, consistency and conflict triggers and the added functions (scheduling_slot_problem_except, the except overloads of scheduling_open_parts, scheduling_offered_windows and booking_slot_starts, scheduling_client_overlap, time_change_decision_problem), and restore the earlier bodies and comments of enforce_scheduling_conflicts, the five-argument scheduling_protected_intervals, scheduling_slot_problem, scheduling_open_parts, scheduling_offered_windows, booking_slot_starts, scheduling_acquire_hold, request_create, attorney_schedule_calendar, consultation_timing, policy_parameters_approvable and scheduling_weekly_spans.",
+      "depends_on": [
+        "20261223020000_dev_001_availability_repeated_hour_first_occurrence"
+      ]
+    },
+    {
+      "migration_id": "20261224020000_dev_001_p3_time_change_commands_and_reads",
+      "migration_kind": "product",
+      "sequence": 154,
+      "artifact_path": "supabase/migrations/20261224020000_dev_001_p3_time_change_commands_and_reads.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may drop the consultations trigger consultations_time_change_end and the added functions (time_change_policy, time_change_deadline, time_change_payment_problem, time_change_lapse_if_due, time_change_end_with_consultation, client_request_time_change, attorney_decide_time_change, client_withdraw_time_change, client_time_change_starts, consultation_time_change_states, attorney_time_changes, staff_consultation_time_changes), and restore the earlier body and comment of scheduling_expiry_sweep.",
+      "depends_on": [
+        "20261224010000_dev_001_p3_time_change_relation_and_slot_checks"
+      ]
+    },
+    {
+      "migration_id": "20261224030000_dev_001_p3_time_change_notifications",
+      "migration_kind": "product",
+      "sequence": 155,
+      "artifact_path": "supabase/migrations/20261224030000_dev_001_p3_time_change_notifications.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may drop the trigger consultation_time_changes_notification_events and its function, restore the earlier bodies and comments of notification_types, notification_consultation_of, notification_recipient_role and notification_link_path, and restore notifications_type_v7_check once no Notification of the four time-change types exists.",
+      "depends_on": ["20261224020000_dev_001_p3_time_change_commands_and_reads"]
+    },
+    {
+      "migration_id": "20261224040000_dev_001_p3_cancellation_time_change_context",
+      "migration_kind": "product",
+      "sequence": 156,
+      "artifact_path": "supabase/migrations/20261224040000_dev_001_p3_cancellation_time_change_context.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier body and comment of consultation_cancel (without the pending time change lock and the four context keys).",
+      "depends_on": ["20261224030000_dev_001_p3_time_change_notifications"]
     }
   ]
 }
