@@ -182,7 +182,25 @@ import {
   JoinPanel,
   MessageComposer,
   RescheduleOrCancel,
+  WithdrawTimeChange,
+  type RescheduleChoice,
 } from "./forms.tsx";
+import {
+  canPickNewTime,
+  pendingChange,
+  resolveTimeChangeView,
+} from "../../../../src/application/time-changes.ts";
+import { CLIENT_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
+import { ClientTimeChangeStatus } from "../../../../src/presentation/time-change-status.tsx";
+import {
+  CANCELLED_OUTCOME_PLACEHOLDER,
+  CANCELLED_PAYMENT_FACT,
+  CANCELLED_PAYMENT_NOTE,
+  CLIENT_CANCELLED_RECORD,
+  pendingOneAtATime,
+  RESCHEDULED_FROM,
+  rescheduleBody,
+} from "../../../../src/presentation/time-change-labels.ts";
 
 // MVP-001 S10 (PS-A5): one document's version history, read on request for
 // this request's own caller (the database answers only the versions the
@@ -706,6 +724,45 @@ export default async function ClientConsultationPage({
           closesAt: null,
           serverNow: timing.server_now,
         };
+  // DEV-001 release 6 staging fixes (P3): the scheduled Consultation's time
+  // change (consultation_time_change_states): the status block, whether a
+  // new time can be picked now, the pending change's withdrawal and the
+  // cancellation modal's extra line. Unreadable: no status and no
+  // rescheduling offered (the cancellation stays as before).
+  const timeChangeRead =
+    record.path === "scheduled"
+      ? await resolveTimeChangeView(CLIENT_TIME_CHANGE_SOURCES, record.id)
+      : null;
+  if (timeChangeRead !== null && timeChangeRead.status === "unavailable") {
+    await logRequestEvent("warn", "consultation.view_unavailable", {
+      route: "/client/consultations/[consultation]",
+      operation: "resolveTimeChangeView",
+      outcome: timeChangeRead.status,
+    });
+  }
+  const timeChange =
+    timeChangeRead !== null && timeChangeRead.status === "ready"
+      ? timeChangeRead.view
+      : null;
+  const changePending =
+    timeChange !== null && pendingChange(timeChange, timeChange.serverNow);
+  const reschedule: RescheduleChoice =
+    timeChange === null
+      ? null
+      : canPickNewTime(timeChange, timeChange.serverNow)
+        ? {
+            mode: "open",
+            href: `/client/consultations/${record.id}/reschedule`,
+            body: rescheduleBody(first),
+          }
+        : changePending
+          ? { mode: "pending", note: pendingOneAtATime(first) }
+          : timeChange.requestUnavailable === "policy_unavailable"
+            ? { mode: "unavailable" }
+            : null;
+  const statusShown =
+    timeChange !== null &&
+    (record.state === "scheduled" || record.state === "ready");
   // The client cannot cancel on the Talk Now reference path (spec A-6:
   // Talk Now cancellation before AD stays behind the safe interim); there
   // the cancellation is not drawn at all.
@@ -757,6 +814,26 @@ export default async function ClientConsultationPage({
           </div>
           <ClientPill tone={state.tone}>{state.label}</ClientPill>
         </div>
+        {record.state === "cancelled" ? (
+          <p className="sm b" role="status">
+            {CLIENT_CANCELLED_RECORD}
+          </p>
+        ) : null}
+        {statusShown && timeChange !== null ? (
+          <ClientTimeChangeStatus
+            view={timeChange}
+            first={first}
+            attorneyZone={attorneyZone}
+            withdraw={
+              timeChange.timeChangeId === null ? null : (
+                <WithdrawTimeChange
+                  consultationId={record.id}
+                  timeChangeId={timeChange.timeChangeId}
+                />
+              )
+            }
+          />
+        ) : null}
         {timingRead.status === "unavailable" ? (
           <Alert tone="warning" title="Not available right now" role="status">
             The consultation’s timing can’t be shown right now. You can still
@@ -1041,10 +1118,14 @@ export default async function ClientConsultationPage({
           />
         )}
         {cancelDrawn ? (
-          <RescheduleOrCancel available={cancellable(record, view.serverNow)}>
+          <RescheduleOrCancel
+            available={cancellable(record, view.serverNow)}
+            reschedule={reschedule}
+          >
             <CancelPanel
               consultationId={record.id}
               cancellable={cancellable(record, view.serverNow)}
+              changePending={changePending}
             />
           </RescheduleOrCancel>
         ) : null}
@@ -1090,6 +1171,12 @@ export default async function ClientConsultationPage({
           {record.bookingStart === null || record.bookingEnd === null ? null : (
             <Fact term="Time">
               <LocalTime at={record.bookingStart} style="datetime" />
+            </Fact>
+          )}
+          {timeChange === null ||
+          timeChange.moved_from_start === null ? null : (
+            <Fact term={RESCHEDULED_FROM}>
+              <LocalTime at={timeChange.moved_from_start} style="day-time" />
             </Fact>
           )}
           {record.opensAt === null || record.closesAt === null ? null : (
@@ -1177,6 +1264,20 @@ export default async function ClientConsultationPage({
                 {line}
               </p>
             ))}
+            {record.state === "cancelled" ? (
+              // DEV-001 release 6 staging fixes (P3, 4.6; AC-3): the
+              // cancellation's money outcome stays with counsel; staff
+              // review the payment.
+              <>
+                <dl className="cux-more l-mt10">
+                  <Fact term="Outcome">
+                    {CANCELLED_PAYMENT_FACT}{" "}
+                    <span className="ph">{CANCELLED_OUTCOME_PLACEHOLDER}</span>
+                  </Fact>
+                </dl>
+                <p className="sm l-mt10">{CANCELLED_PAYMENT_NOTE}</p>
+              </>
+            ) : null}
             <p className="l-mt10">
               <AppLink
                 className="link sm"

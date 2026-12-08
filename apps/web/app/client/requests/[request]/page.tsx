@@ -135,6 +135,23 @@ import {
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { AuthorizePaymentForm, WithdrawRequestForm } from "./forms.tsx";
+import {
+  pendingChange,
+  resolveTimeChangeView,
+} from "../../../../src/application/time-changes.ts";
+import { CLIENT_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  PENDING_TITLE,
+  pendingSub,
+  PILL_CONFIRMED,
+  REQUESTED_CHANGE_TERM,
+  TAG_TIME_CHANGE_REQUESTED,
+  TIMELINE_CANCELLED,
+  TIMELINE_MOVED,
+  TIMELINE_WAS,
+  VIEW_CONSULTATION,
+  waitingFor,
+} from "../../../../src/presentation/time-change-labels.ts";
 
 export const metadata: Metadata = {
   title: "Your request",
@@ -407,6 +424,24 @@ export default async function RequestPage({
     record.slotStart === null
       ? null
       : await resolveCounterpartZone(REQUEST_SOURCES, { requestId: record.id });
+  // DEV-001 release 6 staging fixes (P3, REQ:282, 364): an accepted
+  // Request's Consultation's time change (the status card while one is
+  // pending, the requested change, and a move on the timeline).
+  const changeRead =
+    accepted && decision.consultationId !== null && record.path === "scheduled"
+      ? await resolveTimeChangeView(
+          CLIENT_TIME_CHANGE_SOURCES,
+          decision.consultationId,
+        )
+      : null;
+  const change =
+    changeRead !== null && changeRead.status === "ready"
+      ? changeRead.view
+      : null;
+  const changeWaiting =
+    change !== null &&
+    pendingChange(change, change.serverNow) &&
+    change.to_start !== null;
   // DEV-001 release 6 staging fixes (P4 completion, 4.5): a paid Request not
   // sent because its time is no longer available says so (SPEC:263).
   const notSentReason =
@@ -666,13 +701,43 @@ export default async function RequestPage({
                   <LocalTime at={decision.bookingStart} style="datetime" />
                 </Row>
               )}
+              {changeWaiting && change !== null && change.to_start !== null ? (
+                <>
+                  <div
+                    className="stack l-g8 rz-time-change"
+                    aria-labelledby="request-time-change"
+                  >
+                    <div className="row l-g8">
+                      <ClientPill tone="success">{PILL_CONFIRMED}</ClientPill>
+                      <ClientPill tone="warning">
+                        {TAG_TIME_CHANGE_REQUESTED}
+                      </ClientPill>
+                    </div>
+                    <p className="sm b" id="request-time-change">
+                      {PENDING_TITLE}
+                    </p>
+                    <p className="xs subtle">{pendingSub(first)}</p>
+                  </div>
+                  <Row label={REQUESTED_CHANGE_TERM}>
+                    <DualZoneTime
+                      at={change.to_start}
+                      otherZone={attorneyZone}
+                      otherName={first ?? "the attorney"}
+                      style="datetime"
+                    />
+                    {` · ${waitingFor(first)}`}
+                  </Row>
+                </>
+              ) : null}
               {decision.consultationId === null ? null : (
                 <div className="row l-g10-mt24-fwrwrap">
                   <AppLink
                     className="btn btn-ink"
                     href={clientConsultationPathFor(decision.consultationId)}
                   >
-                    Go to your consultation
+                    {changeWaiting
+                      ? VIEW_CONSULTATION
+                      : "Go to your consultation"}
                   </AppLink>
                 </div>
               )}
@@ -766,7 +831,15 @@ export default async function RequestPage({
         )}
       </div>
       {view.withdrawable ? (
-        <WithdrawRequestForm requestId={record.id} attorneyFirstName={first} />
+        <WithdrawRequestForm
+          requestId={record.id}
+          attorneyFirstName={first}
+          consultationHref={
+            decision !== null && decision.consultationId !== null
+              ? clientConsultationPathFor(decision.consultationId)
+              : "/client/consultations"
+          }
+        />
       ) : null}
       <Timeline
         items={[
@@ -842,6 +915,31 @@ export default async function RequestPage({
                     },
           ...(accepted && decision.bookingStart !== null
             ? [{ title: "Consultation time", at: decision.bookingStart }]
+            : []),
+          // DEV-001 release 6 staging fixes (P3, MAIN:2990, 4309): an
+          // accepted move, with the time it was moved from.
+          ...(change !== null &&
+          change.moved_at !== null &&
+          change.moved_from_start !== null
+            ? [
+                {
+                  title: TIMELINE_MOVED,
+                  at: change.moved_at,
+                  detail: (
+                    <>
+                      {`${TIMELINE_WAS} `}
+                      <LocalTime
+                        at={change.moved_from_start}
+                        style="day-time"
+                      />
+                    </>
+                  ),
+                },
+              ]
+            : []),
+          // DEV-001 release 6 staging fixes (P3, CLI:697).
+          ...(accepted && decision.consultationState === "cancelled"
+            ? [{ title: TIMELINE_CANCELLED, at: null, done: true, note: "" }]
             : []),
         ]}
       />

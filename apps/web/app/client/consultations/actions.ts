@@ -38,6 +38,11 @@ import {
   type TimingActionState,
 } from "../../../src/application/consultation-timing.ts";
 import {
+  requestDestinationOf,
+  runTimeChangeCommand,
+  type TimeChangeActionState,
+} from "../../../src/application/time-changes.ts";
+import {
   joinClientConsultation,
   type JoinActionState,
 } from "../../../src/application/consultations.ts";
@@ -45,6 +50,7 @@ import { CLIENT_COMMUNICATION_SOURCES } from "../../../src/infrastructure/commun
 import { CLIENT_OUTCOME_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { CLIENT_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { CLIENT_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
+import { CLIENT_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 
 export async function joinConsultationAction(
@@ -180,6 +186,70 @@ export async function clientTimingAction(
     revalidatePath("/client/consultations");
   }
   return state;
+}
+// DEV-001 release 6 staging fixes (P3): the client's time change request and
+// its one-tap withdrawal (AMB-R7). Each hands the submitted form (the
+// Consultation id and the chosen start as a UTC minute, or the time change
+// id) and this request's trusted ports to the time-change use case, which
+// re-establishes the verified client, checks the environment binding and
+// calls one database function; the database decides everything (the
+// client's own Consultation, every refusal in order, the deadline, the hold
+// on the new time; the withdrawal leaves the Booking and the payment
+// untouched). A requested change answers the Consultation page to open; a
+// time no longer available answers the picker again. The pages are
+// refreshed after an answer; one not completed is logged with its fixed
+// outcome only.
+function refreshedTimeChange(
+  formData: FormData,
+  state: TimeChangeActionState,
+): TimeChangeActionState {
+  const consultation = formData.get("consultation");
+  if (
+    state.status === "outcome" &&
+    typeof consultation === "string" &&
+    /^[0-9a-f-]{36}$/.test(consultation)
+  ) {
+    revalidatePath(`/client/consultations/${consultation}`);
+    revalidatePath("/client/consultations");
+  }
+  return state;
+}
+
+export async function requestTimeChangeAction(
+  _previous: TimeChangeActionState,
+  formData: FormData,
+): Promise<TimeChangeActionState> {
+  const state = await runTimeChangeCommand(
+    CLIENT_TIME_CHANGE_SOURCES,
+    "request",
+    formData,
+    requestDestinationOf,
+  );
+  if (state.status === "unavailable" || state.status === "outcome-unknown") {
+    await logRequestEvent("warn", "consultation.action_not_completed", {
+      operation: "requestTimeChange",
+      outcome: state.status,
+    });
+  }
+  return refreshedTimeChange(formData, state);
+}
+
+export async function withdrawTimeChangeAction(
+  _previous: TimeChangeActionState,
+  formData: FormData,
+): Promise<TimeChangeActionState> {
+  const state = await runTimeChangeCommand(
+    CLIENT_TIME_CHANGE_SOURCES,
+    "withdraw",
+    formData,
+  );
+  if (state.status === "unavailable" || state.status === "outcome-unknown") {
+    await logRequestEvent("warn", "consultation.action_not_completed", {
+      operation: "withdrawTimeChange",
+      outcome: state.status,
+    });
+  }
+  return refreshedTimeChange(formData, state);
 }
 
 // MVP-001 S11: the client cancels one of their own Consultations before it

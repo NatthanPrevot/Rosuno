@@ -53,6 +53,11 @@ export type TimelineItem = {
   // The instant Rosuno recorded, or null for a step still to come.
   readonly at: string | null;
   readonly note?: ReactNode;
+  // DEV-001 release 6 staging fixes (P3): a step that happened without a
+  // recorded instant shown here (a cancelled Consultation), and a detail
+  // after the instant ("was {day · time}" of a move).
+  readonly done?: boolean;
+  readonly detail?: ReactNode;
 };
 
 // What happened, oldest first; a step still to come is shown without a time.
@@ -66,12 +71,14 @@ export function Timeline({
       {items.map((item) => (
         <li
           className={
-            item.at === null ? "rz-timeline__item" : "rz-timeline__item done"
+            item.at === null && item.done !== true
+              ? "rz-timeline__item"
+              : "rz-timeline__item done"
           }
           key={item.title}
         >
           <span className="rz-timeline__dot" aria-hidden="true">
-            {item.at === null ? "" : "✓"}
+            {item.at === null && item.done !== true ? "" : "✓"}
           </span>
           <span className="rz-timeline__text">
             <span className="sm b">{item.title}</span>
@@ -81,6 +88,7 @@ export function Timeline({
               ) : (
                 <LocalTime at={item.at} style="day-time" />
               )}
+              {item.detail === undefined ? null : <> · {item.detail}</>}
             </span>
           </span>
         </li>

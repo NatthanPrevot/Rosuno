@@ -111,7 +111,25 @@ export type PanelContinuation =
       readonly referralId: string;
       readonly path: PanelTab;
     }
-  | { readonly kind: "preview" };
+  | { readonly kind: "preview" }
+  // DEV-001 release 6 staging fixes (P3): a time change of one of the
+  // client's own Consultations: Continue opens its review.
+  | { readonly kind: "time-change"; readonly consultationId: string };
+
+// DEV-001 release 6 staging fixes (P3, spec 4.3): the panel in "time-change"
+// mode: the Consultation's length and type are kept and shown, not chosen;
+// the open times are the client's own selectable new starts
+// (client_time_change_starts through the reschedule page's first-party
+// route); the texts are the time change's own.
+export type PanelTimeChange = {
+  readonly consultationId: string;
+  readonly title: string;
+  readonly intro: string;
+  readonly keptNote: string;
+  readonly holdNote: string;
+  // A notice above the calendar (a time no longer available), or null.
+  readonly notice: string | null;
+};
 
 type StartsEntry =
   | { readonly status: "loading" }
@@ -460,6 +478,8 @@ export function BookingPanel({
   talkLengths = null,
   holdPeriod = null,
   attorneyZone = null,
+  mode = "booking",
+  timeChange = null,
 }: {
   // The attorney's display name, as recorded (pass 15c).
   readonly name: string;
@@ -493,8 +513,16 @@ export function BookingPanel({
   // {name}"); null (unknown) or the same zone shows the viewer's time alone,
   // as before. Display only.
   readonly attorneyZone?: string | null;
+  // DEV-001 release 6 staging fixes (P3): "time-change" with its details
+  // (the continuation is then the time change's own).
+  readonly mode?: "booking" | "time-change";
+  readonly timeChange?: PanelTimeChange | null;
 }) {
   const router = useRouter();
+  const changing =
+    mode === "time-change" &&
+    timeChange !== null &&
+    continuation.kind === "time-change";
   const { zone, label: zoneLabel, ready: zoneReady } = useViewerZone();
   // The attorney's zone once the viewer's own is known (the server and the
   // first render show UTC alone).
@@ -631,14 +659,19 @@ export function BookingPanel({
     const [option, monthKey] = startsKey.split("|");
     const { from, to } = monthRangeOf(monthKey);
     setStarts((all) => ({ ...all, [startsKey]: { status: "loading" } }));
-    const query = new URLSearchParams({
-      jurisdiction: jurisdictionId,
-      option,
-      from,
-      to,
-    });
-    // A first-party read (the browser's default same-origin credentials).
-    fetch(`/attorneys/${attorneyId}/starts?${query.toString()}`, {
+    // A first-party read (the browser's default same-origin credentials):
+    // the public starts of the offer, or (a time change) the client's own
+    // selectable new starts.
+    const address =
+      changing && timeChange !== null
+        ? `/client/consultations/${timeChange.consultationId}/reschedule/starts?${new URLSearchParams({ from, to }).toString()}`
+        : `/attorneys/${attorneyId}/starts?${new URLSearchParams({
+            jurisdiction: jurisdictionId,
+            option,
+            from,
+            to,
+          }).toString()}`;
+    fetch(address, {
       cache: "no-store",
     })
       .then(async (response) => {
@@ -673,7 +706,15 @@ export function BookingPanel({
           }));
         }
       });
-  }, [startsKey, zoneReady, attempt, attorneyId, jurisdictionId]);
+  }, [
+    startsKey,
+    zoneReady,
+    attempt,
+    attorneyId,
+    jurisdictionId,
+    changing,
+    timeChange,
+  ]);
 
   // The shown month's starts grouped by the viewer's day.
   const byDay = useMemo(() => {
@@ -930,8 +971,9 @@ export function BookingPanel({
     slot === null
       ? null
       : dualZoneText(slot, "slot-plain", zone, otherZone, name, "with-other");
-  const sumMain =
-    tab === ""
+  const sumMain = changing
+    ? `${length ?? ""} min · ${typeName ?? ""} · fee unchanged`
+    : tab === ""
       ? talkNow || schedule
         ? "Choose how you’d like to talk"
         : "Not taking requests right now"
@@ -969,14 +1011,16 @@ export function BookingPanel({
     { destination: null },
   );
   const reviewHref =
-    continuation.kind === "review" && ready && chosen !== null
-      ? [
-          `/client/requests/new?referral=${continuation.referralId}`,
-          `option=${optionOf(chosen.modality, chosen.durationMinutes)}`,
-          ...(isSched && slot !== null ? [`slot=${slotKeyOf(slot)}`] : []),
-          `price=${priceKeyOf(chosen)}`,
-        ].join("&")
-      : null;
+    continuation.kind === "time-change" && ready && slot !== null
+      ? `/client/consultations/${continuation.consultationId}/reschedule?slot=${slotKeyOf(slot)}`
+      : continuation.kind === "review" && ready && chosen !== null
+        ? [
+            `/client/requests/new?referral=${continuation.referralId}`,
+            `option=${optionOf(chosen.modality, chosen.durationMinutes)}`,
+            ...(isSched && slot !== null ? [`slot=${slotKeyOf(slot)}`] : []),
+            `price=${priceKeyOf(chosen)}`,
+          ].join("&")
+        : null;
 
   // The month calendar of the shown month.
   const calendar = (() => {
@@ -1060,7 +1104,8 @@ export function BookingPanel({
             </FormSubmit>
             <ActionDestination to={state.destination} />
           </form>
-        ) : continuation.kind === "review" ? (
+        ) : continuation.kind === "review" ||
+          continuation.kind === "time-change" ? (
           <button
             type="button"
             className="btn btn-ink l-minw176"
@@ -1098,10 +1143,18 @@ export function BookingPanel({
     <>
       <div className="pm2-rh">
         <div className="stack l-g2-pr48">
-          <p className="h4 l-fs17">Request a consultation</p>
-          <p className="xs subtle">{`Nothing is booked until ${name} accepts.`}</p>
+          <p className="h4 l-fs17">
+            {changing && timeChange !== null
+              ? timeChange.title
+              : "Request a consultation"}
+          </p>
+          <p className="xs subtle">
+            {changing && timeChange !== null
+              ? timeChange.intro
+              : `Nothing is booked until ${name} accepts.`}
+          </p>
         </div>
-        {talkNow || schedule ? (
+        {!changing && (talkNow || schedule) ? (
           <div
             className="tabs l-mt12"
             role="tablist"
@@ -1142,6 +1195,12 @@ export function BookingPanel({
         role="tabpanel"
         aria-labelledby={tab === "" ? undefined : `pm-tab-${tab}`}
       >
+        {changing && timeChange !== null && timeChange.notice !== null ? (
+          <div className="pm-note rz-bp-note" role="status">
+            <InfoIcon />
+            <span className="l-f1">{timeChange.notice}</span>
+          </div>
+        ) : null}
         {blocked !== null && tab !== initial.tab ? (
           <div className="pm-note rz-bp-note" role="status">
             <InfoIcon />
@@ -1234,95 +1293,109 @@ export function BookingPanel({
                     .join(" or ")}
             </p>
           </>
-        ) : (
+        ) : changing && timeChange !== null ? (
+          // The time change keeps the Booking's length and type (fee
+          // unchanged; MAIN:4458): shown, never chosen.
+          <div className="well l-p16-18-r12">
+            <p className="sm l-fw600">{`${length ?? ""} min · ${typeName ?? ""}`}</p>
+            <p className="xs subtle l-mt4">{timeChange.keptNote}</p>
+          </div>
+        ) : null}
+        {tab === "" ? null : (
           <>
-            <div className="row between">
-              <p
-                className={
-                  err && missing === "dur" ? "sm l-fw600 need" : "sm l-fw600"
-                }
-              >
-                Length
-              </p>
-              <span className="xs subtle">
-                {length === null || lengthPrice === null
-                  ? "Choose one"
-                  : `Selected · ${lengthPrice}`}
-              </span>
-            </div>
-            <div
-              className="dur cmp"
-              role="radiogroup"
-              aria-label="Consultation length"
-            >
-              {chips.map((chip) => (
-                <button
-                  type="button"
-                  role="radio"
-                  key={chip.minutes}
+            {changing ? null : (
+              <>
+                <div className="row between">
+                  <p
+                    className={
+                      err && missing === "dur"
+                        ? "sm l-fw600 need"
+                        : "sm l-fw600"
+                    }
+                  >
+                    Length
+                  </p>
+                  <span className="xs subtle">
+                    {length === null || lengthPrice === null
+                      ? "Choose one"
+                      : `Selected · ${lengthPrice}`}
+                  </span>
+                </div>
+                <div
+                  className="dur cmp"
+                  role="radiogroup"
+                  aria-label="Consultation length"
+                >
+                  {chips.map((chip) => (
+                    <button
+                      type="button"
+                      role="radio"
+                      key={chip.minutes}
+                      className={
+                        chip.off ? "dopt off" : chip.on ? "dopt on" : "dopt"
+                      }
+                      aria-checked={chip.on}
+                      aria-disabled={chip.off}
+                      onClick={() => {
+                        if (chip.later) {
+                          setTab("scheduled");
+                        }
+                        pickLength(chip.minutes);
+                      }}
+                    >
+                      <span className="tx">
+                        <span className="dl">{chip.label}</span>
+                        <span className="dv">{chip.value}</span>
+                      </span>
+                      <span className="rd" aria-hidden="true">
+                        <CheckIcon />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {talkNote === null ? null : (
+                  <p className="xs subtle l-mt14" role="status">
+                    {talkNote}
+                  </p>
+                )}
+                <p
                   className={
-                    chip.off ? "dopt off" : chip.on ? "dopt on" : "dopt"
+                    err && missing === "mod"
+                      ? "sm l-fw600 l-mt18 need"
+                      : "sm l-fw600 l-mt18"
                   }
-                  aria-checked={chip.on}
-                  aria-disabled={chip.off}
-                  onClick={() => {
-                    if (chip.later) {
-                      setTab("scheduled");
-                    }
-                    pickLength(chip.minutes);
-                  }}
                 >
-                  <span className="tx">
-                    <span className="dl">{chip.label}</span>
-                    <span className="dv">{chip.value}</span>
-                  </span>
-                  <span className="rd" aria-hidden="true">
-                    <CheckIcon />
-                  </span>
-                </button>
-              ))}
-            </div>
-            {talkNote === null ? null : (
-              <p className="xs subtle l-mt14" role="status">
-                {talkNote}
-              </p>
+                  Type
+                </p>
+                <div
+                  className="fmt"
+                  role="radiogroup"
+                  aria-label="Consultation type"
+                >
+                  {typeOptions.map((option) => (
+                    <button
+                      type="button"
+                      role="radio"
+                      key={option.modality}
+                      className={option.on ? "on" : undefined}
+                      aria-checked={option.on}
+                      aria-disabled={!option.available}
+                      title={option.hint}
+                      onClick={() => {
+                        if (option.available) {
+                          pickType(option.modality);
+                        }
+                      }}
+                    >
+                      <span className="rdo" aria-hidden="true" />
+                      {isAudio(option.modality) ? <AudioIcon /> : <VideoIcon />}
+                      <span>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="xs subtle fmt-hint l-mt6">{typeHint}</p>
+              </>
             )}
-            <p
-              className={
-                err && missing === "mod"
-                  ? "sm l-fw600 l-mt18 need"
-                  : "sm l-fw600 l-mt18"
-              }
-            >
-              Type
-            </p>
-            <div
-              className="fmt"
-              role="radiogroup"
-              aria-label="Consultation type"
-            >
-              {typeOptions.map((option) => (
-                <button
-                  type="button"
-                  role="radio"
-                  key={option.modality}
-                  className={option.on ? "on" : undefined}
-                  aria-checked={option.on}
-                  aria-disabled={!option.available}
-                  title={option.hint}
-                  onClick={() => {
-                    if (option.available) {
-                      pickType(option.modality);
-                    }
-                  }}
-                >
-                  <span className="rdo" aria-hidden="true" />
-                  {isAudio(option.modality) ? <AudioIcon /> : <VideoIcon />}
-                  <span>{option.label}</span>
-                </button>
-              ))}
-            </div>
-            <p className="xs subtle fmt-hint l-mt6">{typeHint}</p>
             {isTalk ? (
               <div className="well l-mt20-p14-16-r12">
                 <p className="sm row l-g8-fw600">
@@ -1496,8 +1569,14 @@ export function BookingPanel({
                   </p>
                 )}
                 <p className="xs subtle l-mt14">
-                  {`The time you choose is held while ${name} reviews your request. It’s confirmed only if they accept.`}{" "}
-                  {holdPeriodText(holdPeriod)}
+                  {changing && timeChange !== null ? (
+                    timeChange.holdNote
+                  ) : (
+                    <>
+                      {`The time you choose is held while ${name} reviews your request. It’s confirmed only if they accept.`}{" "}
+                      {holdPeriodText(holdPeriod)}
+                    </>
+                  )}
                 </p>
               </>
             )}

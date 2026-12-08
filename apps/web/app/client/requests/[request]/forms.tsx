@@ -22,6 +22,8 @@ import {
 } from "../../../../src/presentation/design-system.tsx";
 import { authorizeMessage } from "../../../../src/presentation/payment-labels.ts";
 import { withdrawMessage } from "../../../../src/presentation/request-labels.ts";
+import { AppLink } from "../../../../src/presentation/app-link.tsx";
+import { RESCHEDULE_OR_CANCEL_LINK } from "../../../../src/presentation/time-change-labels.ts";
 import { authorizePaymentAction, withdrawRequestAction } from "../actions.ts";
 
 // DEV-001 pass 3 (N-C4; CD-B1): the withdrawal is asked for in two steps,
@@ -31,9 +33,13 @@ import { authorizePaymentAction, withdrawRequestAction } from "../actions.ts";
 export function WithdrawRequestForm({
   requestId,
   attorneyFirstName = null,
+  consultationHref = null,
 }: {
   readonly requestId: string;
   readonly attorneyFirstName?: string | null;
+  // DEV-001 release 6 staging fixes (P3, REQ:299): where an accepted
+  // Request is rescheduled or cancelled.
+  readonly consultationHref?: string | null;
 }) {
   const [state, action, pending] = useActionState(
     withdrawRequestAction,
@@ -41,7 +47,7 @@ export function WithdrawRequestForm({
   );
   // The answer the confirmation was asked after; a new answer ends it.
   const [confirmingAt, setConfirmingAt] = useState<typeof state | null>(null);
-  const message = withdrawMessage(state);
+  const message = withdrawMessage(state, attorneyFirstName);
   return (
     <Stack>
       {message === null ? null : (
@@ -51,6 +57,14 @@ export function WithdrawRequestForm({
           role={message.tone === "error" ? "alert" : "status"}
         >
           {message.body}
+          {state.status === "not-withdrawable" && consultationHref !== null ? (
+            <>
+              {" "}
+              <AppLink className="link" href={consultationHref}>
+                {RESCHEDULE_OR_CANCEL_LINK}
+              </AppLink>
+            </>
+          ) : null}
         </Alert>
       )}
       {state.status === "withdrawn" ||

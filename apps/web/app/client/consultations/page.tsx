@@ -39,6 +39,16 @@ import {
   type ConsultationParty,
 } from "../../../src/application/consultation-outcomes.ts";
 import { resolveTimingViews } from "../../../src/application/consultation-timing.ts";
+import {
+  pendingChange,
+  resolveTimeChangeViews,
+  type TimeChangeView,
+} from "../../../src/application/time-changes.ts";
+import { CLIENT_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  LIST_RESCHEDULED_FROM,
+  TAG_TIME_CHANGE_REQUESTED,
+} from "../../../src/presentation/time-change-labels.ts";
 import { resolveClientRequests } from "../../../src/application/participant-workspaces.ts";
 import { getShellView } from "../../../src/application/shell.ts";
 import { CLIENT_OUTCOME_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
@@ -121,14 +131,19 @@ function WhenOf({ entry }: { readonly entry: ClientConsultationEntry }) {
 // DEV-001 release 6 staging fixes (P2): a reference-model consultation's
 // row also carries its one deadline's short line ("{attorney} is running
 // late · …") and the design's pill ("Started · join now").
+// DEV-001 release 6 staging fixes (P3, CLI:783): a moved consultation's
+// row says "Rescheduled from {day}", and one with a pending time change is
+// tagged "Time change requested".
 function ConsultationRow({
   entry,
   party,
   timing = null,
+  change = null,
 }: {
   readonly entry: ClientConsultationEntry;
   readonly party: ConsultationParty | null;
   readonly timing?: TimingStatus | null;
+  readonly change?: TimeChangeView | null;
 }) {
   const shown = clientDisplayStateOf(entry);
   const state = CLIENT_STATE_LABELS[shown];
@@ -157,6 +172,17 @@ function ConsultationRow({
               <RichText text={timing.line} />
             </span>
           )}
+          {change === null || change.moved_from_start === null ? null : (
+            <span className="cx-rm l-dblock">
+              {`${LIST_RESCHEDULED_FROM} `}
+              <LocalTime at={change.moved_from_start} style="day" />
+            </span>
+          )}
+          {change !== null && pendingChange(change, change.serverNow) ? (
+            <span className="cx-rm l-dblock">
+              <span className="tag">{TAG_TIME_CHANGE_REQUESTED}</span>
+            </span>
+          ) : null}
         </span>
         <span className="l-minw0">
           <span className="cx-rw l-dblock">
@@ -331,6 +357,16 @@ export default async function ClientConsultationsPage({
         upcoming.map((entry) => entry.id),
       )
     : new Map();
+  // DEV-001 release 6 staging fixes (P3): one batched time-change read for
+  // the upcoming scheduled rows (nothing readable: the rows as before).
+  const changes = onUpcoming
+    ? await resolveTimeChangeViews(
+        CLIENT_TIME_CHANGE_SOURCES,
+        upcoming
+          .filter((entry) => entry.path === "scheduled")
+          .map((entry) => entry.id),
+      )
+    : new Map<string, TimeChangeView>();
   const statusOf = (entry: ClientConsultationEntry): TimingStatus | null => {
     const timing = timings.get(entry.id);
     return timing === undefined
@@ -423,6 +459,7 @@ export default async function ClientConsultationsPage({
                 entry={entry}
                 party={partyOf(entry)}
                 timing={statusOf(entry)}
+                change={changes.get(entry.id) ?? null}
               />
             ))}
             {shown.length === 0 ? (
