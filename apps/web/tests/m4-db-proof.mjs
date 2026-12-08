@@ -1541,6 +1541,11 @@ function probes() {
           // MVP-001 S9 (20261125030000): the attorney's own Consultation reads
           // (authenticated, aal2), which write nothing.
           "attorney_consultation:s",
+          // DEV-001 release 6 staging fixes (P3 limitations) re-pin
+          // (20261224050000): the clients' zones of the attorney's own
+          // Consultations (authenticated, aal2), which writes nothing; no M4
+          // relation.
+          "attorney_consultation_client_zones:s",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "attorney_consultation_history:s",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the attorney's own offer
@@ -1612,6 +1617,10 @@ function probes() {
           // relation.
           "attorney_rejoin_application_submitted:v",
           "attorney_rejoin_license_saved:v",
+          // DEV-001 release 6 staging fixes (P3 limitations) re-pin
+          // (20261224050000): the attorney's released Booking times over a
+          // range (authenticated, aal2), which writes nothing; no M4 relation.
+          "attorney_released_times:s",
           "attorney_remove_blackout:v",
           // DEV-001 pass 5 (see attorney_profile_photo_content above).
           "attorney_remove_profile_photo:v",
