@@ -384,7 +384,9 @@ declare
   v_policy record;
   v_buffers record;
   v_model record;
-  v_model_s record;
+  v_model_s_outcome text;
+  v_model_s_deadline timestamptz;
+  v_model_s_snapshot jsonb;
   v_deadline record;
   v_parameters jsonb;
   v_now timestamptz;
@@ -570,9 +572,9 @@ begin
   select a.* into v_model
   from public.scheduling_attorney_policy(v_context.attorney_id, v_context.jurisdiction_id, v_now) as a;
   if coalesce(v_model.model_s_enabled, false) then
-    select m.* into v_model_s
+    select m.outcome, m.deadline, m.snapshot into v_model_s_outcome, v_model_s_deadline, v_model_s_snapshot
     from public.scheduling_model_s(v_context.attorney_id, v_context.jurisdiction_id, v_now, p_new_start, null) as m;
-    if v_model_s.outcome is distinct from 'offered' then
+    if v_model_s_outcome is distinct from 'offered' then
       return query select 'not_available'::text, 'not_offered'::text, null::uuid, null::timestamptz;
       return;
     end if;
@@ -580,7 +582,7 @@ begin
   select d.* into v_deadline
   from public.time_change_deadline(
     v_now, v_booking.starts_at, p_new_start, v_policy.window_seconds, v_policy.hold_seconds,
-    v_policy.pre_slot_seconds, v_policy.join_window_seconds, v_buffers.prep_s, v_model_s.deadline
+    v_policy.pre_slot_seconds, v_policy.join_window_seconds, v_buffers.prep_s, v_model_s_deadline
   ) as d;
   if v_deadline.respond_by is null
      or v_deadline.cap - v_now < make_interval(secs => v_policy.minimum_seconds)
@@ -614,7 +616,7 @@ begin
       'cap', v_deadline.cap,
       'd_new', v_deadline.d_new,
       'minimum_seconds', v_policy.minimum_seconds,
-      'model_s', v_model_s.snapshot
+      'model_s', v_model_s_snapshot
     ),
     null,
     jsonb_build_array(
