@@ -371,23 +371,35 @@ as $function$
     r.requested_modality,
     r.requested_duration_minutes,
     -- DEV-001 release 6 staging fixes (final retest L13): the Consultation's latest Booking (a moved Consultation's
-    -- current time), else the Hold.
-    coalesce(b.starts_at, h.slot_start_at),
-    coalesce(b.ends_at, h.slot_end_at),
+    -- current time), else the Hold. Both subqueries take the same row (the same total order, created_at then id).
+    coalesce(
+      (
+        select lb.starts_at
+        from public.consultations as k
+        join public.bookings as lb on lb.consultation_id = k.id
+        where k.consultation_request_id = r.id
+        order by lb.created_at desc, lb.id desc
+        limit 1
+      ),
+      h.slot_start_at
+    ),
+    coalesce(
+      (
+        select lb.ends_at
+        from public.consultations as k
+        join public.bookings as lb on lb.consultation_id = k.id
+        where k.consultation_request_id = r.id
+        order by lb.created_at desc, lb.id desc
+        limit 1
+      ),
+      h.slot_end_at
+    ),
     r.created_at,
     coalesce(r.accepted_at, r.declined_at)
   from me
   join public.consultation_requests as r
     on r.selected_attorney_id = me.id and r.state in ('accepted', 'declined', 'expired', 'cancelled')
   left join public.slot_holds as h on h.consultation_request_id = r.id
-  left join lateral (
-    select lb.starts_at, lb.ends_at
-    from public.consultations as k
-    join public.bookings as lb on lb.consultation_id = k.id
-    where k.consultation_request_id = r.id
-    order by lb.created_at desc, lb.id desc
-    limit 1
-  ) as b on true
   where coalesce(public.decision_request_offered(r.id), false)
   order by r.created_at desc, r.id desc
   limit 26;
