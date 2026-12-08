@@ -1,6 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { cache } from "react";
+
+import { createReadMemo } from "./request-read-memo.ts";
 
 const REQUIRED_CACHE_HEADERS = ["cache-control", "expires", "pragma"] as const;
 
@@ -38,6 +41,12 @@ function readSupabaseConfiguration(): SupabaseConfiguration | null {
   });
 }
 
+// DEV-001 performance pass (P1): one read memo per server request, shared by
+// every Supabase client the request creates (request-read-memo.ts explains
+// what is shared and why it is safe). Outside a request scope React's cache
+// does not hold, and each client gets its own memo.
+const requestReadMemo = cache(() => createReadMemo());
+
 export async function createSupabaseServerClient() {
   const configuration = readSupabaseConfiguration();
 
@@ -54,7 +63,7 @@ export async function createSupabaseServerClient() {
   const headers = { ...(await publicReadHeaders()) };
 
   return createServerClient(configuration.url, configuration.publishableKey, {
-    global: { headers },
+    global: { headers, fetch: requestReadMemo().fetch },
     cookies: {
       getAll() {
         return cookieStore.getAll();

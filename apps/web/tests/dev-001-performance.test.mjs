@@ -1,0 +1,140 @@
+// DEV-001 performance pass: the request-scoped read memo shares only identical
+// read-only answers within one request, and forgets everything on any other
+// request.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import {
+  createReadMemo,
+  readKeyOf,
+} from "../src/infrastructure/identity/request-read-memo.ts";
+
+const BASE = "https://db.example.test";
+const AUTH = { apikey: "k", Authorization: "Bearer caller-a" };
+
+function countingFetch() {
+  const calls = [];
+  const fetchFn = async (input, init) => {
+    calls.push([String(input), init?.method ?? "GET"]);
+    const status = String(input).includes("fail") ? 500 : 200;
+    return new Response(JSON.stringify({ n: calls.length }), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  return { calls, fetchFn };
+}
+
+test("1. identical reads are asked once and answered twice", async () => {
+  const { calls, fetchFn } = countingFetch();
+  const memo = createReadMemo(fetchFn);
+  const url = `${BASE}/rest/v1/users?select=id&auth_user_id=eq.x`;
+  const [a, b] = await Promise.all([
+    memo.fetch(url, { headers: AUTH }),
+    memo.fetch(url, { headers: AUTH }),
+  ]);
+  assert.deepEqual(await a.json(), { n: 1 });
+  assert.deepEqual(await b.json(), { n: 1 });
+  const rpc = `${BASE}/rest/v1/rpc/staff_queue_counts`;
+  await memo.fetch(rpc, { method: "POST", headers: AUTH, body: "{}" });
+  // A function call is never shared, and it forgets the stored answers.
+  const again = await memo.fetch(rpc, {
+    method: "POST",
+    headers: AUTH,
+    body: "{}",
+  });
+  assert.deepEqual(await again.json(), { n: 3 });
+  const user = `${BASE}/auth/v1/user`;
+  await memo.fetch(user, { headers: AUTH });
+  await memo.fetch(user, { headers: AUTH });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(memo.stats(), { shared: 2, sent: 4 });
+});
+
+test("2. a different caller, body or URL is never shared", async () => {
+  const { calls, fetchFn } = countingFetch();
+  const memo = createReadMemo(fetchFn);
+  const url = `${BASE}/rest/v1/users?select=id`;
+  await memo.fetch(url, { headers: AUTH });
+  await memo.fetch(url, {
+    headers: { ...AUTH, Authorization: "Bearer caller-b" },
+  });
+  await memo.fetch(`${url}&limit=1`, { headers: AUTH });
+  assert.equal(calls.length, 3);
+});
+
+test("3. any write, function call or other request forgets every answer", async () => {
+  const { calls, fetchFn } = countingFetch();
+  const memo = createReadMemo(fetchFn);
+  const url = `${BASE}/rest/v1/users?select=id`;
+  const others = [
+    [`${BASE}/rest/v1/users?id=eq.1`, { method: "PATCH", body: "{}" }],
+    [`${BASE}/rest/v1/rpc/attorney_presence_heartbeat`, { method: "POST" }],
+    [`${BASE}/rest/v1/rpc/public_attorney_profile`, { method: "POST" }],
+    [`${BASE}/auth/v1/token?grant_type=refresh_token`, { method: "POST" }],
+    [`${BASE}/auth/v1/logout`, { method: "POST" }],
+    [`${BASE}/storage/v1/object/x`, { method: "GET" }],
+  ];
+  for (const [other, init] of others) {
+    await memo.fetch(url, { headers: AUTH });
+    await memo.fetch(other, { ...init, headers: AUTH });
+    await memo.fetch(url, { headers: AUTH });
+  }
+  // The first read, then per round the other request and the read asked
+  // afresh (each round's opening read is shared from the previous round's).
+  assert.equal(calls.length, 1 + others.length * 2);
+});
+
+test("4. failures are never replayed and signalled requests are never shared", async () => {
+  const { calls, fetchFn } = countingFetch();
+  const memo = createReadMemo(fetchFn);
+  const failing = `${BASE}/rest/v1/fail?select=id`;
+  const first = await memo.fetch(failing, { headers: AUTH });
+  assert.equal(first.status, 500);
+  await memo.fetch(failing, { headers: AUTH });
+  const url = `${BASE}/rest/v1/users?select=id`;
+  const signal = new AbortController().signal;
+  await memo.fetch(url, { headers: AUTH, signal });
+  await memo.fetch(url, { headers: AUTH, signal });
+  await memo.fetch(new Request(url, { headers: AUTH }));
+  assert.equal(calls.length, 5);
+});
+
+test("5. only data-API reads and the own Auth user have a key", () => {
+  const key = (path, init) => readKeyOf(`${BASE}${path}`, init);
+  assert.notEqual(key("/rest/v1/users?select=id"), null);
+  assert.notEqual(key("/auth/v1/user"), null);
+  assert.equal(key("/rest/v1/rpc/f", { method: "POST", body: "{}" }), null);
+  assert.equal(key("/rest/v1/users", { method: "POST", body: "{}" }), null);
+  assert.equal(key("/rest/v1/users", { method: "DELETE" }), null);
+  assert.equal(key("/auth/v1/admin/users"), null);
+  assert.equal(key("/storage/v1/object/x"), null);
+  assert.equal(key("/functions/v1/x"), null);
+  // The header order never changes the key; a header value always does.
+  assert.equal(
+    key("/rest/v1/users", { headers: { a: "1", b: "2" } }),
+    key("/rest/v1/users", { headers: { b: "2", a: "1" } }),
+  );
+  assert.notEqual(
+    key("/rest/v1/users", { headers: { a: "1" } }),
+    key("/rest/v1/users", { headers: { a: "2" } }),
+  );
+});
+
+test("6. the server client shares one memo per request; the proxy keeps plain fetch", () => {
+  const source = readFileSync(
+    new URL(
+      "../src/infrastructure/identity/supabase-server.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /const requestReadMemo = cache\(\(\) => createReadMemo\(\)\);/,
+  );
+  assert.equal(source.match(/requestReadMemo\(\)\.fetch/g)?.length, 1);
+  const proxy = source.slice(source.indexOf("export async function refreshSupabaseSession"));
+  assert.doesNotMatch(proxy, /requestReadMemo|global:/);
+});
