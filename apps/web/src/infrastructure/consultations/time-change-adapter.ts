@@ -2,7 +2,9 @@
 // reads over the request's own Supabase client (client_request_time_change,
 // attorney_decide_time_change, client_withdraw_time_change,
 // client_time_change_starts, consultation_time_change_states,
-// attorney_time_changes and staff_consultation_time_changes).
+// attorney_time_changes and staff_consultation_time_changes; DEV-001
+// release 6 staging fixes, P3 limitations: attorney_consultation_client_zones
+// and attorney_released_times).
 //
 // Each function is called by its literal name exactly once in this module.
 // Every call is bounded in time; a command's answer is read strictly
@@ -267,6 +269,20 @@ export function createTimeChangePort(
               }),
             )
           : Promise.resolve(UNREADABLE_ROWS),
+      clientZones: (consultationIds: readonly string[]) =>
+        consultationIds.length > 0 &&
+        consultationIds.length <= 100 &&
+        consultationIds.every((id) => UUID.test(id))
+          ? read("attorney_consultation_client_zones", () =>
+              client.rpc("attorney_consultation_client_zones", {
+                p_consultation_ids: [...consultationIds],
+              }),
+            )
+          : Promise.resolve(UNREADABLE_ROWS),
+      releasedTimes: (from: string, to: string) =>
+        read("attorney_released_times", () =>
+          client.rpc("attorney_released_times", { p_from: from, p_to: to }),
+        ),
       call: (command: TimeChangeCommand, args: TimeChangeArguments) => {
         const spec = COMMANDS[command];
         const named = spec.args(args);

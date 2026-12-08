@@ -4171,7 +4171,10 @@ const RPC_OCCURRENCES = Object.freeze({
   // attorney_time_changes, staff_consultation_time_changes), each called by
   // its literal name once (the environment binding through the consultation
   // adapter's own accessor) // DEV-001
-  ["src/infrastructure/consultations/time-change-adapter.ts"]: 7,
+  // DEV-001 release 6 staging fixes (P3 limitations, 20261224050000) re-pin:
+  // two more reads (attorney_consultation_client_zones,
+  // attorney_released_times), each called by its literal name once // DEV-001
+  ["src/infrastructure/consultations/time-change-adapter.ts"]: 9,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.

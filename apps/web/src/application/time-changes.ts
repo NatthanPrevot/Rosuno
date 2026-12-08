@@ -15,6 +15,7 @@
 // (AC-1), attorney-initiated changes (AC-2) and cancellation money (AC-3,
 // AC-4) stay with the locked authority and counsel.
 
+import { isTimeZone } from "./attorney-schedule.ts";
 import { readFormFields } from "./form-operation.ts";
 import {
   attempt,
@@ -558,6 +559,14 @@ export type TimeChangePort = {
   ) => Promise<RowsResult>;
   readonly attorneyChanges: () => Promise<RowsResult>;
   readonly staffChanges: (consultationId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P3 limitations): the clients' effective
+  // zones of 1 to 100 of the attorney's own Consultations
+  // (attorney_consultation_client_zones) and the attorney's cancelled, moved
+  // and completed Booking times over a range (attorney_released_times).
+  readonly clientZones: (
+    consultationIds: readonly string[],
+  ) => Promise<RowsResult>;
+  readonly releasedTimes: (from: string, to: string) => Promise<RowsResult>;
   readonly call: (
     command: TimeChangeCommand,
     args: TimeChangeArguments,
@@ -991,6 +1000,140 @@ export function attorneyChangeGroups(changes: readonly AttorneyTimeChange[]): {
     awaiting: Object.freeze(awaiting),
     ended: Object.freeze(ended),
   });
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P3 limitations): the client's zone beside
+// a proposed or new time (P4 4.6's dual-zone line), and the calendar's
+// released times over the displayed range
+// ---------------------------------------------------------------------------
+
+export const MAX_CLIENT_ZONES = 100;
+
+// The client's effective zone of each of the attorney's own Consultations
+// named (null: none stored), by id; an empty map when nothing is readable (the
+// screens then show the attorney's time alone). Display only; never throws.
+export async function resolveAttorneyClientZones(
+  sources: Pick<TimeChangeSources, "admit" | "port">,
+  consultationIds: readonly string[],
+): Promise<ReadonlyMap<string, string | null>> {
+  const empty: ReadonlyMap<string, string | null> = new Map();
+  try {
+    const ids = [...new Set(consultationIds)].filter(isUuid);
+    if (ids.length === 0 || (await sources.admit()) !== "granted") {
+      return empty;
+    }
+    const port = await portFrom(sources.port);
+    if (port === null) {
+      return empty;
+    }
+    const zones = new Map<string, string | null>();
+    for (let index = 0; index < ids.length; index += MAX_CLIENT_ZONES) {
+      const batch = ids.slice(index, index + MAX_CLIENT_ZONES);
+      const rows = rowsOf(await attempt(() => port.clientZones(batch)));
+      if (rows === null || rows.length > batch.length) {
+        return empty;
+      }
+      for (const row of rows) {
+        const fields = readExact(row, ["consultation_id", "timezone_name"]);
+        const id = fields?.get("consultation_id");
+        const zone = fields?.get("timezone_name");
+        if (
+          fields === null ||
+          !isUuid(id) ||
+          !batch.includes(id) ||
+          zones.has(id) ||
+          !(zone === null || isTimeZone(zone))
+        ) {
+          return empty;
+        }
+        zones.set(id, zone as string | null);
+      }
+    }
+    return zones;
+  } catch {
+    return empty;
+  }
+}
+
+export const RELEASED_KINDS = Object.freeze([
+  "cancelled",
+  "moved",
+  "completed",
+] as const);
+export type ReleasedKind = (typeof RELEASED_KINDS)[number];
+
+export type ReleasedTime = {
+  readonly kind: ReleasedKind;
+  readonly id: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+};
+
+export type ReleasedTimesRead =
+  | { readonly status: "ready"; readonly times: readonly ReleasedTime[] }
+  | { readonly status: "unavailable" };
+
+// The most days one released-times read covers (the database's own bound).
+export const MAX_RELEASED_DAYS = 33;
+const MAX_RELEASED_ROWS = 2000;
+
+// The attorney's cancelled, moved and completed Booking times meeting
+// [from, to) (aal2, decided by the database); never busy.
+export async function resolveReleasedTimes(
+  sources: Pick<TimeChangeSources, "admit" | "port">,
+  from: string,
+  to: string,
+): Promise<ReleasedTimesRead> {
+  const unavailable = Object.freeze({ status: "unavailable" } as const);
+  try {
+    const a = Date.parse(from);
+    const b = Date.parse(to);
+    if (
+      !isTimestamp(from) ||
+      !isTimestamp(to) ||
+      !(a < b) ||
+      b - a > MAX_RELEASED_DAYS * 86400000 ||
+      (await sources.admit()) !== "granted"
+    ) {
+      return unavailable;
+    }
+    const port = await portFrom(sources.port);
+    if (port === null) {
+      return unavailable;
+    }
+    const rows = rowsOf(await attempt(() => port.releasedTimes(from, to)));
+    if (rows === null || rows.length > MAX_RELEASED_ROWS) {
+      return unavailable;
+    }
+    const times: ReleasedTime[] = [];
+    for (const row of rows) {
+      const fields = readExact(row, [
+        "entry_kind",
+        "entry_id",
+        "starts_at",
+        "ends_at",
+      ]);
+      const kind = fields?.get("entry_kind");
+      const id = fields?.get("entry_id");
+      const startsAt = fields?.get("starts_at");
+      const endsAt = fields?.get("ends_at");
+      if (
+        fields === null ||
+        !isOneOf(RELEASED_KINDS, kind) ||
+        !isUuid(id) ||
+        !isTimestamp(startsAt) ||
+        !isTimestamp(endsAt) ||
+        !(Date.parse(startsAt) < Date.parse(endsAt))
+      ) {
+        return unavailable;
+      }
+      times.push(Object.freeze({ kind, id, startsAt, endsAt }));
+    }
+    return Object.freeze({ status: "ready", times: Object.freeze(times) });
+  } catch {
+    return unavailable;
+  }
 }
 
 export type StaffTimeChangesRead =

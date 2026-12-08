@@ -582,10 +582,13 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       // strictly; the week value it hands the week read is its own.
       // DEV-001 release 6 staging fixes (L5) re-pin: and once more where
       // the page hands its query values to the step-up gate // DEV-001
+      // DEV-001 release 6 staging fixes (P3 limitations) re-pin: and the
+      // hidden kinds of the "Show on calendar" toggles (the query value
+      // hide), read in the same one place and checked strictly // DEV-001
       assert.equal(queries, 4, file);
       assert.ok(
         code.includes(
-          "const { view: askedView, date: askedDate } = await searchParams;",
+          "  const {\n    view: askedView,\n    date: askedDate,\n    hide: askedHide,\n  } = await searchParams;\n  const mode = viewOf(askedView);\n  const hidden = hiddenOf(askedHide);\n",
         ),
         file,
       );
@@ -646,27 +649,9 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
     /\.tsx?$/.test(f),
   )) {
     if (/workspace-adapter\.ts/.test(read(file))) {
-      // DEV-001 release 6 staging fixes (P3, ATT:350, 1930) re-pin: the
-      // week view also draws the attorney's own cancelled Bookings' times,
-      // read through the history use case and its sources exactly once
-      // (resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES)).
-      if (file === "app/attorney/schedule/week/page.tsx") {
-        const code = codeOf(read(file));
-        assert.equal(
-          code.match(/\bATTORNEY_WORKSPACE_SOURCES\b/g).length,
-          2,
-          file,
-        );
-        assert.ok(
-          code.includes(
-            "const history = await resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES);",
-          ),
-          file,
-        );
-        continue;
-      }
       assert.ok(
-        Object.hasOwn(all, file) || Object.hasOwn(REQUEST_PAGES, file),
+        (Object.hasOwn(all, file) || Object.hasOwn(REQUEST_PAGES, file)) &&
+          file !== "app/attorney/schedule/week/page.tsx",
         file,
       );
     }

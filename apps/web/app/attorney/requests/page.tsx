@@ -69,9 +69,11 @@ import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
   attorneyChangeGroups,
+  resolveAttorneyClientZones,
   resolveAttorneyTimeChanges,
   type AttorneyTimeChange,
 } from "../../../src/application/time-changes.ts";
+import { DualZoneTime } from "../../../src/presentation/dual-zone.tsx";
 import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
 import {
   attorneyEndedLine,
@@ -168,6 +170,112 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
   );
 }
 
+// DEV-001 release 6 staging fixes (P3, ATT:1345, MAIN:4343, CON section
+// 14): one client's time change waiting for the attorney (the anchor the
+// time_change_requested notice links to): both times, the deadline with the
+// time left at the server's clock, and the decision. No client detail.
+// DEV-001 release 6 staging fixes (P3 limitations; P4 4.6): the proposed
+// time also in the client's zone when it differs ("· 9:15 AM for the
+// client"); the deadline stays the absolute instant.
+function TimeChangeItem({
+  change,
+  clientZone,
+}: {
+  readonly change: AttorneyTimeChange;
+  readonly clientZone: string | null;
+}) {
+  const left = timeLeftText(Date.parse(change.respondBy), change.serverNow);
+  return (
+    <div className="w-lrow" id={`time-change-${change.id}`}>
+      <span className="col grow l-g1-minw0">
+        <span className="row between l-g8">
+          <span className="sm b ell">
+            {`${TIME_CHANGE_ITEM_LEAD} `}
+            {change.fromStart === null ? null : (
+              <LocalTime at={change.fromStart} style="day-time" />
+            )}
+            {" → "}
+            <DualZoneTime
+              at={change.toStart}
+              style="day-time"
+              otherZone={clientZone}
+              otherName="the client"
+              ownLabel="with-other"
+            />
+          </span>
+          <span className="xs w-rst hold">{TAG_TIME_CHANGE_REQUESTED}</span>
+        </span>
+        <span className="xs">
+          {`${RESPOND_BY} `}
+          <LocalTime at={change.respondBy} style="day-time" />
+          {left === "" ? null : ` · ${left}`}
+        </span>
+        <TimeChangeDecision
+          timeChangeId={change.id}
+          consultationId={change.consultationId}
+          respondBy={change.respondBy}
+        />
+      </span>
+    </div>
+  );
+}
+
+// An answered or ended time change: the closed line ("Moved to {time}.",
+// "Declined — the original time stays booked.", "Expired", withdrawn); the
+// new time also in the client's zone when it differs.
+function EndedTimeChange({
+  change,
+  clientZone,
+}: {
+  readonly change: AttorneyTimeChange;
+  readonly clientZone: string | null;
+}) {
+  const line = attorneyEndedLine(
+    change.state === "awaiting_attorney" ? "lapsed" : change.state,
+    change.closedReason,
+  );
+  return (
+    <AppLink
+      className="w-lrow"
+      href={`/attorney/consultations/${change.consultationId}`}
+    >
+      <span className="col grow l-g1-minw0">
+        <span className="sm b ell">
+          {`${TIME_CHANGE_ITEM_LEAD} `}
+          {change.fromStart === null ? null : (
+            <LocalTime at={change.fromStart} style="day-time" />
+          )}
+          {" → "}
+          <DualZoneTime
+            at={change.toStart}
+            style="day-time"
+            otherZone={clientZone}
+            otherName="the client"
+            ownLabel="with-other"
+          />
+        </span>
+        <span className="xs subtle">
+          {line === MOVED_TO_LEAD ? (
+            <>
+              {`${MOVED_TO_LEAD} `}
+              <DualZoneTime
+                at={change.toStart}
+                style="day-time"
+                otherZone={clientZone}
+                otherName="the client"
+                ownLabel="with-other"
+              />
+              .
+            </>
+          ) : (
+            line
+          )}
+        </span>
+      </span>
+    </AppLink>
+  );
+}
+
 // DEV-001 pass 9: one resolved Request in the design's Resolved row: the
 // consultation asked for, how it ended, its timing and when it was decided
 // (or asked for). Nothing about the client is shown.
@@ -200,77 +308,6 @@ function ResolvedRow({ entry }: { readonly entry: ResolvedEntry }) {
             <>
               Decided <LocalTime at={entry.decidedAt} style="day-time" />
             </>
-          )}
-        </span>
-      </span>
-    </AppLink>
-  );
-}
-
-// DEV-001 release 6 staging fixes (P3, ATT:1345, MAIN:4343, CON section
-// 14): one client's time change waiting for the attorney (the anchor the
-// time_change_requested notice links to): both times, the deadline with the
-// time left at the server's clock, and the decision. No client detail.
-function TimeChangeItem({ change }: { readonly change: AttorneyTimeChange }) {
-  const left = timeLeftText(Date.parse(change.respondBy), change.serverNow);
-  return (
-    <div className="w-lrow" id={`time-change-${change.id}`}>
-      <span className="col grow l-g1-minw0">
-        <span className="row between l-g8">
-          <span className="sm b ell">
-            {`${TIME_CHANGE_ITEM_LEAD} `}
-            {change.fromStart === null ? null : (
-              <LocalTime at={change.fromStart} style="day-time" />
-            )}
-            {" → "}
-            <LocalTime at={change.toStart} style="day-time" />
-          </span>
-          <span className="xs w-rst hold">{TAG_TIME_CHANGE_REQUESTED}</span>
-        </span>
-        <span className="xs">
-          {`${RESPOND_BY} `}
-          <LocalTime at={change.respondBy} style="day-time" />
-          {left === "" ? null : ` · ${left}`}
-        </span>
-        <TimeChangeDecision
-          timeChangeId={change.id}
-          consultationId={change.consultationId}
-          respondBy={change.respondBy}
-        />
-      </span>
-    </div>
-  );
-}
-
-// An answered or ended time change: the closed line ("Moved to {time}.",
-// "Declined — the original time stays booked.", "Expired", withdrawn).
-function EndedTimeChange({ change }: { readonly change: AttorneyTimeChange }) {
-  const line = attorneyEndedLine(
-    change.state === "awaiting_attorney" ? "lapsed" : change.state,
-    change.closedReason,
-  );
-  return (
-    <AppLink
-      className="w-lrow"
-      href={`/attorney/consultations/${change.consultationId}`}
-    >
-      <span className="col grow l-g1-minw0">
-        <span className="sm b ell">
-          {`${TIME_CHANGE_ITEM_LEAD} `}
-          {change.fromStart === null ? null : (
-            <LocalTime at={change.fromStart} style="day-time" />
-          )}
-          {" → "}
-          <LocalTime at={change.toStart} style="day-time" />
-        </span>
-        <span className="xs subtle">
-          {line === MOVED_TO_LEAD ? (
-            <>
-              {`${MOVED_TO_LEAD} `}
-              <LocalTime at={change.toStart} style="day-time" />.
-            </>
-          ) : (
-            line
           )}
         </span>
       </span>
@@ -363,6 +400,16 @@ export default async function AttorneyRequestsPage() {
     changesRead.status === "ready"
       ? attorneyChangeGroups(changesRead.changes)
       : { awaiting: [], ended: [] };
+  // DEV-001 release 6 staging fixes (P3 limitations): each change's client
+  // zone (none readable: the attorney's time alone).
+  const clientZones = await resolveAttorneyClientZones(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    [...changes.awaiting, ...changes.ended].map(
+      (change) => change.consultationId,
+    ),
+  );
+  const zoneOf = (change: AttorneyTimeChange) =>
+    clientZones.get(change.consultationId) ?? null;
   return (
     <AttorneyWorkspace
       section="requests"
@@ -398,7 +445,11 @@ export default async function AttorneyRequestsPage() {
               <p className="w-grp">{`${TIME_CHANGES_HEADING} · by response deadline`}</p>
               <p className="xs subtle">{TIME_CHANGES_NOTE}</p>
               {changes.awaiting.map((change) => (
-                <TimeChangeItem key={change.id} change={change} />
+                <TimeChangeItem
+                  key={change.id}
+                  change={change}
+                  clientZone={zoneOf(change)}
+                />
               ))}
             </>
           )}
@@ -424,7 +475,11 @@ export default async function AttorneyRequestsPage() {
             <>
               <p className="w-grp">{`${TIME_CHANGES_HEADING} · ${RECENT_TIME_CHANGES}`}</p>
               {changes.ended.map((change) => (
-                <EndedTimeChange key={change.id} change={change} />
+                <EndedTimeChange
+                  key={change.id}
+                  change={change}
+                  clientZone={zoneOf(change)}
+                />
               ))}
             </>
           )}

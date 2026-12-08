@@ -1257,7 +1257,9 @@ test("R4-AV-13. the Calendar: Day, Week, Month and Agenda from its own strictly 
   assert.ok(page.includes('aria-label="Calendar view"'));
   // Month view: the attorney's own calendar read, a link per day.
   assert.ok(page.includes("await resolveScheduleCalendar("));
-  assert.ok(page.includes('href={calendarHref("day", plan.date)}'));
+  // DEV-001 release 6 staging fixes (P3 limitations) re-pin: the day link
+  // keeps the "Show on calendar" toggles.
+  assert.ok(page.includes('href={calendarHref("day", plan.date, hidden)}'));
   const css = read("app/styles/product-attorney.css");
   assert.match(
     css,

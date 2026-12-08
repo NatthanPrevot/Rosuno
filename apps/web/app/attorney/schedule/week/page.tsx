@@ -31,6 +31,16 @@
 // The page reads only its own query values, each checked strictly: the view
 // (anything else is the week) and the date shown (a date within the span
 // the calendar read answers; today for anything else).
+//
+// DEV-001 release 6 staging fixes (P3 limitations; ATT:305, 350, 362,
+// 1930): the cancelled, moved and completed Bookings' times are read for the
+// displayed days themselves (attorney_released_times over the shown range),
+// drawn and listed in the agenda, never counted as booked; the reference's
+// "Show on calendar" filter is one toggle per kind of time (Confirmed, Held
+// requests, Completed, Cancelled & moved, Time off), carried as the query
+// value "hide" (the hidden kinds, each checked strictly; anything else
+// hides nothing). A time change's held new time shows the client's
+// corresponding time when their zone differs.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -45,11 +55,7 @@ import {
 } from "../../../../src/application/attorney-schedule.ts";
 import { resolveScheduleWeek } from "../../../../src/application/participant-workspaces.ts";
 import { isDate } from "../../../../src/application/professional-records.ts";
-import {
-  zoneShortName,
-  zonedClockText,
-  zonedDateOf,
-} from "../../../../src/application/zone-clock.ts";
+import { zoneShortName } from "../../../../src/application/zone-clock.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
@@ -64,6 +70,7 @@ import {
   monthOf,
   monthTitleOf,
   shiftMonth,
+  spanWithin,
   spansText,
   zoneLabelOf,
   type DayPlan,
@@ -92,21 +99,29 @@ import { requireSteppedUp } from "../../../account/gate.ts";
 import { StrokeIcon } from "../../../../src/presentation/stroke-icon.tsx";
 import {
   attorneyChangeGroups,
+  resolveAttorneyClientZones,
   resolveAttorneyTimeChanges,
+  resolveReleasedTimes,
   type AttorneyTimeChange,
+  type ReleasedKind,
 } from "../../../../src/application/time-changes.ts";
 import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
 import {
   CALENDAR_CANCELLED,
+  CALENDAR_COMPLETED,
   CALENDAR_DECLINE_CONFIRM,
   CALENDAR_MOVED,
   FILTER_CANCELLED_MOVED,
+  FILTER_COMPLETED,
+  FILTER_CONFIRMED,
+  FILTER_HELD,
+  FILTER_TIME_OFF,
   LEGEND_CANCELLED_MOVED,
-  NO_CANCELLED_MOVED,
+  LEGEND_COMPLETED,
+  SHOW_ON_CALENDAR,
   TAG_TIME_CHANGE_REQUESTED,
 } from "../../../../src/presentation/time-change-labels.ts";
-import { resolveAttorneyHistory } from "../../../../src/application/participant-workspaces.ts";
-import { ATTORNEY_WORKSPACE_SOURCES } from "../../../../src/infrastructure/workspaces/workspace-adapter.ts";
+import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { TimeChangeDecision } from "../../requests/forms.tsx";
 
 export const metadata: Metadata = {
@@ -126,6 +141,11 @@ const ENTRY_BARS = Object.freeze({
   // DEV-001 release 6 staging fixes (P3, ATT:350): a time change's held new
   // time, drawn as a held request.
   time_change: "w-tlb sem-hold",
+  // DEV-001 release 6 staging fixes (P3 limitations, ATT:350): a cancelled,
+  // moved or completed Booking's time in the agenda.
+  cancelled: "w-tlb sem-cxl",
+  moved: "w-tlb sem-moved",
+  completed: "w-tlb sem-done",
 } as const);
 
 // The grid's colour for each entry kind (the legend's own).
@@ -143,13 +163,79 @@ const GRID_COLOURS = Object.freeze({
   // busy).
   cancelled: "w-ev sem-cxl",
   moved: "w-ev sem-moved",
+  // DEV-001 release 6 staging fixes (P3 limitations, ATT:350): a completed
+  // Booking's time (drawn, never busy).
+  completed: "w-ev sem-done",
 } as const);
 
 // The grid's label of a drawn-only time.
-const RELEASED_LABELS = Object.freeze({
+const RELEASED_LABELS: Readonly<Record<ReleasedKind, string>> = Object.freeze({
   cancelled: CALENDAR_CANCELLED,
   moved: CALENDAR_MOVED,
-} as const);
+  completed: CALENDAR_COMPLETED,
+});
+
+// DEV-001 release 6 staging fixes (P3 limitations; ATT:305, 1930): the
+// reference's "Show on calendar" toggles, each the kinds of time it hides
+// (open hours, preparation and recovery are always shown).
+const FILTERS = Object.freeze([
+  {
+    key: "conf",
+    label: FILTER_CONFIRMED,
+    swatch: "sem-conf",
+    kinds: ["booking", "consultation"],
+  },
+  {
+    key: "hold",
+    label: FILTER_HELD,
+    swatch: "sem-hold",
+    kinds: ["hold", "time_change"],
+  },
+  {
+    key: "done",
+    label: FILTER_COMPLETED,
+    swatch: "sem-done",
+    kinds: ["completed"],
+  },
+  {
+    key: "cxl",
+    label: FILTER_CANCELLED_MOVED,
+    swatch: "sem-cxl",
+    kinds: ["cancelled", "moved"],
+  },
+  {
+    key: "off",
+    label: FILTER_TIME_OFF,
+    swatch: "sem-off",
+    kinds: ["blackout"],
+  },
+] as const);
+type FilterKey = (typeof FILTERS)[number]["key"];
+const FILTER_KEYS: readonly string[] = FILTERS.map((filter) => filter.key);
+
+// The hidden kinds from the query value "hide" ("cxl", "conf,off"): each a
+// known key, at most once; anything else hides nothing.
+function hiddenOf(value: unknown): readonly FilterKey[] {
+  if (typeof value !== "string" || value === "" || value.length > 64) {
+    return [];
+  }
+  const keys = value.split(",");
+  return keys.every((key) => FILTER_KEYS.includes(key)) &&
+    new Set(keys).size === keys.length
+    ? FILTERS.filter((filter) => keys.includes(filter.key)).map(
+        (filter) => filter.key,
+      )
+    : [];
+}
+
+// Whether a kind of time is shown under the hidden toggles.
+function shownUnder(hidden: readonly FilterKey[], kind: string): boolean {
+  return !FILTERS.some(
+    (filter) =>
+      hidden.includes(filter.key) &&
+      (filter.kinds as readonly string[]).includes(kind),
+  );
+}
 
 // The month cell's chip for each commitment.
 const MONTH_CHIPS = Object.freeze({
@@ -189,10 +275,15 @@ function viewOf(value: unknown): CalendarView {
     : "week";
 }
 
-function calendarHref(view: CalendarView, date: string | null): string {
+function calendarHref(
+  view: CalendarView,
+  date: string | null,
+  hidden: readonly FilterKey[] = [],
+): string {
   const query = [
     view === "week" ? null : `view=${view}`,
     date === null ? null : `date=${date}`,
+    hidden.length === 0 ? null : `hide=${hidden.join(",")}`,
   ].filter((part) => part !== null);
   return query.length === 0
     ? "/attorney/schedule/week"
@@ -291,7 +382,9 @@ function GridPart({
       className={`${GRID_COLOURS[block.kind]} q-t${block.top} q-h${block.height}${block.height < 3 ? " short" : ""}`}
     >
       <b>
-        {block.kind === "cancelled" || block.kind === "moved"
+        {block.kind === "cancelled" ||
+        block.kind === "moved" ||
+        block.kind === "completed"
           ? RELEASED_LABELS[block.kind]
           : ENTRY_LABELS[block.kind]}
       </b>
@@ -324,18 +417,32 @@ function timeChangeIdOf(key: string): string | null {
 // "Time change requested" and the inspector's Accept / Decline for a time
 // change's held new time ("Decline? The held time is released and the
 // client is told."); the database decides again on submission.
+// DEV-001 release 6 staging fixes (P3 limitations; P4 4.6): the held new
+// time also in the client's zone when it differs.
 function TimeChangeInspector({
   itemKey,
   changes,
+  zones,
 }: {
   readonly itemKey: string;
   readonly changes: ReadonlyMap<string, AttorneyTimeChange>;
+  readonly zones: ReadonlyMap<string, string | null>;
 }) {
   const id = timeChangeIdOf(itemKey);
   const change = id === null ? undefined : changes.get(id);
   return (
     <>
       <span className="xs w-rst hold">{TAG_TIME_CHANGE_REQUESTED}</span>
+      {change === undefined ? null : (
+        <span className="xs">
+          <DualZoneTime
+            at={change.toStart}
+            otherZone={zones.get(change.consultationId) ?? null}
+            otherName="the client"
+            ownLabel="with-other"
+          />
+        </span>
+      )}
       {change === undefined ? null : (
         <TimeChangeDecision
           timeChangeId={change.id}
@@ -348,16 +455,76 @@ function TimeChangeInspector({
   );
 }
 
+// DEV-001 release 6 staging fixes (P3 limitations): one agenda row (a
+// commitment, a band, time off, or a released Booking's time).
+type AgendaRow = {
+  readonly key: string;
+  readonly kind: keyof typeof ENTRY_BARS;
+  readonly from: number;
+  readonly until: number;
+};
+
+function agendaLabelOf(kind: keyof typeof ENTRY_BARS): string {
+  return kind === "cancelled" || kind === "moved" || kind === "completed"
+    ? RELEASED_LABELS[kind]
+    : ENTRY_LABELS[kind];
+}
+
+// One day's agenda rows in time order, or "no entries" when nothing but a
+// band is shown.
+function AgendaRows({
+  rows,
+  changes,
+  zones,
+}: {
+  readonly rows: readonly AgendaRow[];
+  readonly changes: ReadonlyMap<string, AttorneyTimeChange>;
+  readonly zones: ReadonlyMap<string, string | null>;
+}) {
+  if (
+    rows.every((row) => row.kind === "preparation" || row.kind === "recovery")
+  ) {
+    return <p className="xs subtle aw-agnone">{NO_ENTRIES}</p>;
+  }
+  return (
+    <>
+      {rows.map((item) => (
+        <div className="w-agr" key={item.key}>
+          <span className="xs num muted">
+            {item.from === 0 && item.until === 1440
+              ? "All day"
+              : rangeLabelOf(item.from, item.until)}
+          </span>
+          <i className={ENTRY_BARS[item.kind]} aria-hidden="true"></i>
+          <span className="col grow l-g0-minw0">
+            <span className="sm b ell">{agendaLabelOf(item.kind)}</span>
+            {item.kind === "time_change" ? (
+              <TimeChangeInspector
+                itemKey={item.key}
+                changes={changes}
+                zones={zones}
+              />
+            ) : null}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function MonthCell({
   plan,
   month,
   today,
+  hidden,
 }: {
   readonly plan: DayPlan;
   readonly month: string;
   readonly today: string;
+  readonly hidden: readonly FilterKey[];
 }) {
-  const shown = plan.busy.slice(0, 3);
+  const busy = plan.busy.filter((item) => shownUnder(hidden, item.kind));
+  const shown = busy.slice(0, 3);
   return (
     <AppLink
       className={[
@@ -368,18 +535,20 @@ function MonthCell({
       ]
         .filter((part) => part !== null)
         .join(" ")}
-      href={calendarHref("day", plan.date)}
+      href={calendarHref("day", plan.date, hidden)}
       aria-label={dayTitleOf(plan.date)}
     >
       <span className="w-mcn num">{Number(plan.date.slice(8, 10))}</span>
-      {plan.allOff ? <span className="w-mci sem-off">Time off</span> : null}
+      {plan.allOff && shownUnder(hidden, "blackout") ? (
+        <span className="w-mci sem-off">Time off</span>
+      ) : null}
       {shown.map((item) => (
         <span className={MONTH_CHIPS[item.kind]} key={item.key}>
           {`${startLabelOf(item.from)} ${busyLabel(item.kind)}`}
         </span>
       ))}
-      {plan.busy.length > shown.length ? (
-        <span className="xs subtle">{`+${plan.busy.length - shown.length} more`}</span>
+      {busy.length > shown.length ? (
+        <span className="xs subtle">{`+${busy.length - shown.length} more`}</span>
       ) : null}
       {!plan.allOff && plan.open.length > 0 ? (
         <span className="xs subtle aw-mcopen">{`Open ${spansText(plan.open, true)}`}</span>
@@ -394,6 +563,7 @@ export default async function AttorneyWeekPage({
   readonly searchParams: Promise<{
     readonly view?: string | string[];
     readonly date?: string | string[];
+    readonly hide?: string | string[];
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
@@ -404,8 +574,13 @@ export default async function AttorneyWeekPage({
     null,
     searchParams,
   );
-  const { view: askedView, date: askedDate } = await searchParams;
+  const {
+    view: askedView,
+    date: askedDate,
+    hide: askedHide,
+  } = await searchParams;
   const mode = viewOf(askedView);
+  const hidden = hiddenOf(askedHide);
   // DEV-001 pass 11: the zone the schedule is shown in (UTC when unread).
   const zone = (await resolveScheduleZone(ATTORNEY_SCHEDULE_SOURCES)) ?? "UTC";
   const today = scheduleTodayOf(ATTORNEY_SCHEDULE_SOURCES, zone);
@@ -436,6 +611,12 @@ export default async function AttorneyWeekPage({
           (change) => [change.id, change] as const,
         )
       : [],
+  );
+  // DEV-001 release 6 staging fixes (P3 limitations): the waiting changes'
+  // client zones (none readable: the attorney's time alone).
+  const changeZones = await resolveAttorneyClientZones(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    [...changeById.values()].map((change) => change.consultationId),
   );
   if (view.status === "sign-in-required") {
     return (
@@ -481,56 +662,71 @@ export default async function AttorneyWeekPage({
   const entries = view.days.flatMap((day) => day.entries);
   const days = mode === "day" ? view.days.slice(0, 1) : view.days;
   const dates = days.map((day) => day.date);
-  // DEV-001 release 6 staging fixes (P3, ATT:350, 1930): the cancelled
-  // Bookings' times (the attorney's own ended consultations) and the times
-  // Bookings were moved from (the accepted time changes), drawn beside the
-  // commitments and listed under "Cancelled & moved"; never counted as
-  // booked (the day plans read only the calendar entries).
-  const history = await resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES);
-  const released = [
-    ...(history.status === "ready"
-      ? history.entries.flatMap((entry) =>
-          entry.state === "cancelled" &&
-          entry.bookingStart !== null &&
-          entry.bookingEnd !== null
-            ? [
-                {
-                  kind: "cancelled" as const,
-                  id: entry.id,
-                  startsAt: entry.bookingStart,
-                  endsAt: entry.bookingEnd,
-                },
-              ]
-            : [],
-        )
-      : []),
-    ...(changesRead.status === "ready"
-      ? changesRead.changes.flatMap((change) =>
-          change.state === "accepted" &&
-          change.fromStart !== null &&
-          change.fromEnd !== null
-            ? [
-                {
-                  kind: "moved" as const,
-                  id: change.id,
-                  startsAt: change.fromStart,
-                  endsAt: change.fromEnd,
-                },
-              ]
-            : [],
-        )
-      : []),
-  ];
-  const grid = weekGridOf(dates, [...entries, ...released], view.zone);
-  const shownReleased = released
-    .filter((item) =>
-      grid.some((day) =>
-        day.blocks.some((block) =>
-          block.key.startsWith(`${item.kind}-${item.id}-`),
-        ),
-      ),
-    )
-    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  // DEV-001 release 6 staging fixes (P3 limitations; ATT:350, 1930): the
+  // cancelled, moved (superseded) and completed Bookings' times meeting the
+  // days read, a day either side for any zone (at most ten days; the grid
+  // and the agenda keep the parts inside each shown day); drawn and listed,
+  // never counted as booked (the day plans read only the calendar entries).
+  // None readable: the commitments are shown alone.
+  const releasedRead =
+    mode === "month" || view.days.length === 0
+      ? null
+      : await resolveReleasedTimes(
+          ATTORNEY_TIME_CHANGE_SOURCES,
+          `${addDays(view.days[0].date, -1)}T00:00:00Z`,
+          `${addDays(view.days[view.days.length - 1].date, 2)}T00:00:00Z`,
+        );
+  if (releasedRead !== null && releasedRead.status !== "ready") {
+    await logRequestEvent("warn", "scheduling.view_unavailable", {
+      route: "/attorney/schedule/week",
+      operation: "resolveReleasedTimes",
+      outcome: releasedRead.status,
+    });
+  }
+  const released = (
+    releasedRead !== null && releasedRead.status === "ready"
+      ? releasedRead.times
+      : []
+  ).filter((item) => shownUnder(hidden, item.kind));
+  const grid = weekGridOf(
+    dates,
+    [...entries.filter((entry) => shownUnder(hidden, entry.kind)), ...released],
+    view.zone,
+  );
+  // One day's agenda rows of the released times.
+  const releasedRowsOf = (date: string) =>
+    released.flatMap((item) => {
+      const span = spanWithin(date, view.zone, item.startsAt, item.endsAt);
+      return span === null
+        ? []
+        : [
+            {
+              key: `${item.kind}-${item.id}-${item.startsAt}`,
+              kind: item.kind,
+              from: span[0],
+              until: span[1],
+            },
+          ];
+    });
+  // One day's agenda rows under the "Show on calendar" toggles.
+  const agendaRowsOf = (plan: DayPlan): readonly AgendaRow[] =>
+    [
+      ...[...plan.busy, ...plan.bands].map((item) => ({
+        key: item.key,
+        kind: item.kind,
+        from: item.from,
+        until: item.until,
+      })),
+      ...plan.offItems.map((item) => ({
+        key: `off-${item.id}`,
+        kind: "blackout" as const,
+        from: item.from,
+        until: item.until,
+      })),
+      ...releasedRowsOf(plan.date),
+    ]
+      .filter((item) => shownUnder(hidden, item.kind))
+      .sort((a, b) => a.from - b.from);
   // The month shown (Month view), from the attorney's own calendar read
   // (never further back than the database answers).
   const month = monthOf(shownDate);
@@ -567,7 +763,7 @@ export default async function AttorneyWeekPage({
       mode === "month"
         ? monthOf(next) >= monthOf(lowest) && next <= highest
         : next >= lowest && next <= highest;
-    return within ? calendarHref(mode, next) : null;
+    return within ? calendarHref(mode, next, hidden) : null;
   };
   const title =
     mode === "day"
@@ -591,7 +787,7 @@ export default async function AttorneyWeekPage({
         <span className="grow"></span>
         <AppLink
           className="btn btn-line btn-sm"
-          href={calendarHref(mode, null)}
+          href={calendarHref(mode, null, hidden)}
           aria-current={shownDate === view.today ? "date" : undefined}
         >
           Today
@@ -608,6 +804,7 @@ export default async function AttorneyWeekPage({
               href={calendarHref(
                 option,
                 anchor === view.today ? null : shownDate,
+                hidden,
               )}
               aria-current={option === mode ? "page" : undefined}
             >
@@ -651,6 +848,7 @@ export default async function AttorneyWeekPage({
                   )}
                   month={month}
                   today={view.today}
+                  hidden={hidden}
                 />
               ))}
             </div>
@@ -693,49 +891,11 @@ export default async function AttorneyWeekPage({
                       </AppLink>
                     )}
                   </div>
-                  {plan.busy.length === 0 && plan.offItems.length === 0 ? (
-                    <p className="xs subtle aw-agnone">{NO_ENTRIES}</p>
-                  ) : (
-                    [
-                      ...[...plan.busy, ...plan.bands].map((item) => ({
-                        key: item.key,
-                        kind: item.kind,
-                        from: item.from,
-                        until: item.until,
-                      })),
-                      ...plan.offItems.map((item) => ({
-                        key: `off-${item.id}`,
-                        kind: "blackout" as const,
-                        from: item.from,
-                        until: item.until,
-                      })),
-                    ]
-                      .sort((a, b) => a.from - b.from)
-                      .map((item) => (
-                        <div className="w-agr" key={item.key}>
-                          <span className="xs num muted">
-                            {item.from === 0 && item.until === 1440
-                              ? "All day"
-                              : rangeLabelOf(item.from, item.until)}
-                          </span>
-                          <i
-                            className={ENTRY_BARS[item.kind]}
-                            aria-hidden="true"
-                          ></i>
-                          <span className="col grow l-g0-minw0">
-                            <span className="sm b ell">
-                              {ENTRY_LABELS[item.kind]}
-                            </span>
-                            {item.kind === "time_change" ? (
-                              <TimeChangeInspector
-                                itemKey={item.key}
-                                changes={changeById}
-                              />
-                            ) : null}
-                          </span>
-                        </div>
-                      ))
-                  )}
+                  <AgendaRows
+                    rows={agendaRowsOf(plan)}
+                    changes={changeById}
+                    zones={changeZones}
+                  />
                 </section>
               );
             })}
@@ -755,7 +915,7 @@ export default async function AttorneyWeekPage({
                       day.date === view.today ? "w-chd today" : "w-chd"
                     }
                     key={day.date}
-                    href={calendarHref("day", day.date)}
+                    href={calendarHref("day", day.date, hidden)}
                     aria-label={dayTitleOf(day.date)}
                   >
                     <span className="xs muted">
@@ -829,79 +989,51 @@ export default async function AttorneyWeekPage({
                           : `Open ${spansText(plan.open, true)}`}
                       </span>
                     </div>
-                    {plan.busy.length === 0 && plan.offItems.length === 0 ? (
-                      <p className="xs subtle aw-agnone">{NO_ENTRIES}</p>
-                    ) : (
-                      [
-                        ...plan.busy,
-                        ...plan.bands,
-                        ...plan.offItems.map((item) => ({
-                          ...item,
-                          key: `off-${item.id}`,
-                          kind: "blackout" as const,
-                        })),
-                      ]
-                        .sort((a, b) => a.from - b.from)
-                        .map((item) => (
-                          <div className="w-agr" key={item.key}>
-                            <span className="xs num muted">
-                              {item.from === 0 && item.until === 1440
-                                ? "All day"
-                                : rangeLabelOf(item.from, item.until)}
-                            </span>
-                            <i
-                              className={ENTRY_BARS[item.kind]}
-                              aria-hidden="true"
-                            ></i>
-                            <span className="col grow l-g0-minw0">
-                              <span className="sm b ell">
-                                {ENTRY_LABELS[item.kind]}
-                              </span>
-                              {item.kind === "time_change" ? (
-                                <TimeChangeInspector
-                                  itemKey={item.key}
-                                  changes={changeById}
-                                />
-                              ) : null}
-                            </span>
-                          </div>
-                        ))
-                    )}
+                    <AgendaRows
+                      rows={agendaRowsOf(plan)}
+                      changes={changeById}
+                      zones={changeZones}
+                    />
                   </section>
                 );
               })}
             </div>
           </>
         )}
-        {mode === "month" ? null : (
-          <details className="w-disc">
-            <summary>{FILTER_CANCELLED_MOVED}</summary>
-            {shownReleased.length === 0 ? (
-              <p className="xs subtle">{NO_CANCELLED_MOVED}</p>
-            ) : (
-              <div className="w-ag">
-                {shownReleased.map((item) => (
-                  <div className="w-agr" key={`${item.kind}-${item.id}`}>
-                    <span className="xs num muted">
-                      {`${dayTitleOf(zonedDateOf(Date.parse(item.startsAt), view.zone) ?? "")} · ${zonedClockText(item.startsAt, view.zone)}–${zonedClockText(item.endsAt, view.zone)}`}
-                    </span>
-                    <i
-                      className={
-                        item.kind === "cancelled"
-                          ? "w-tlb sem-cxl"
-                          : "w-tlb sem-moved"
-                      }
-                      aria-hidden="true"
-                    ></i>
-                    <span className="sm b ell">
-                      {RELEASED_LABELS[item.kind]}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </details>
-        )}
+        {/* DEV-001 release 6 staging fixes (P3 limitations; ATT:305,
+            1930): the reference's "Show on calendar" toggles; each link
+            shows or hides its kind of time (the query value "hide"); the
+            month shows commitments and time off only. */}
+        <nav className="row l-g8 aw-calfilters" aria-label={SHOW_ON_CALENDAR}>
+          {(mode === "month"
+            ? FILTERS.filter(
+                (filter) => filter.key !== "done" && filter.key !== "cxl",
+              )
+            : FILTERS
+          ).map((filter) => {
+            const on = !hidden.includes(filter.key);
+            const next = on
+              ? [...hidden, filter.key]
+              : hidden.filter((key) => key !== filter.key);
+            return (
+              <AppLink
+                key={filter.key}
+                className={
+                  on ? "btn btn-line btn-sm" : "btn btn-line btn-sm aw-calf-off"
+                }
+                href={calendarHref(
+                  mode,
+                  anchor === view.today ? null : shownDate,
+                  FILTERS.filter((f) => next.includes(f.key)).map((f) => f.key),
+                )}
+                aria-label={`${filter.label}: ${on ? "shown" : "hidden"}`}
+              >
+                <i className={`lg ${filter.swatch}`} aria-hidden="true"></i>
+                {filter.label}
+              </AppLink>
+            );
+          })}
+        </nav>
         <div className="w-legend" aria-label="Legend">
           <span>
             <i className="lg sem-conf" aria-hidden="true"></i>
@@ -926,6 +1058,10 @@ export default async function AttorneyWeekPage({
           <span>
             <i className="lg w-lgopen" aria-hidden="true"></i>
             {ENTRY_LABELS.window}
+          </span>
+          <span>
+            <i className="lg sem-done" aria-hidden="true"></i>
+            {LEGEND_COMPLETED}
           </span>
           <span>
             <i className="lg sem-cxl" aria-hidden="true"></i>

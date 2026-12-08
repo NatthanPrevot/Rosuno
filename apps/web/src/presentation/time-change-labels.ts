@@ -308,8 +308,16 @@ export const CALENDAR_CANCELLED = "Cancelled";
 export const CALENDAR_MOVED = "Moved";
 export const LEGEND_CANCELLED_MOVED = "Cancelled / moved";
 export const FILTER_CANCELLED_MOVED = "Cancelled & moved";
-export const NO_CANCELLED_MOVED =
-  "Nothing was cancelled or moved in these days.";
+// DEV-001 release 6 staging fixes (P3 limitations; ATT:305, 350, 1930): the
+// completed Bookings' times and the calendar's "Show on calendar" filter,
+// one toggle per kind of time (the reference's own labels).
+export const CALENDAR_COMPLETED = "Completed";
+export const LEGEND_COMPLETED = "Completed";
+export const SHOW_ON_CALENDAR = "Show on calendar";
+export const FILTER_CONFIRMED = "Confirmed";
+export const FILTER_HELD = "Held requests";
+export const FILTER_COMPLETED = "Completed";
+export const FILTER_TIME_OFF = "Time off";
 export const TAG_MOVED = "Moved";
 export const TAG_RESCHEDULED = "Rescheduled";
 export const FILTER_RESCHEDULED = "Rescheduled";

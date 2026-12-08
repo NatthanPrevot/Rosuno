@@ -17,6 +17,13 @@
 // reversed) and its ledger rows, one per collected payment. Only what the
 // ledger records is shown; nothing is added across currencies. A visitor the
 // page does not admit sees the design's signed-out panel.
+//
+// DEV-001 release 6 staging fixes (P3, ATT:1511, 1827; AC-3): a line whose
+// Consultation was cancelled says its fee outcome follows the cancellation
+// policy ("Per cancellation policy" / "Cancelled — any fee outcome follows
+// cancellation policy." and the open item #20 placeholder); the line's
+// figures stay exactly as the ledger records them and nothing is decided
+// here (staff review).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -43,6 +50,11 @@ import {
 import { attorneyRequestPathFor } from "../../../src/application/attorney-requests.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import {
+  EARNINGS_CANCELLED,
+  LEDGER_CANCELLED,
+  OPEN_ITEM_PLACEHOLDER,
+} from "../../../src/presentation/time-change-labels.ts";
 
 export const metadata: Metadata = {
   title: "Earnings",
@@ -212,6 +224,13 @@ export default async function AttorneyEarningsPage() {
                     <span className="aw-lk">Net </span>
                     {moneyText(line.netMinor, line.currency)}
                   </span>
+                  {line.consultationState === "cancelled" ? (
+                    <span className="xs subtle aw-lnote">
+                      <span className="tag">{EARNINGS_CANCELLED}</span>{" "}
+                      {`${LEDGER_CANCELLED} `}
+                      <span className="ph">{OPEN_ITEM_PLACEHOLDER}</span>
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ul>

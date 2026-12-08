@@ -45,7 +45,10 @@ export type GridEntryKind =
   // Booking was moved from.
   | "time_change"
   | "cancelled"
-  | "moved";
+  | "moved"
+  // DEV-001 release 6 staging fixes (P3 limitations; ATT:350): a completed
+  // Booking's time (drawn only, never busy).
+  | "completed";
 
 export type GridEntry = {
   readonly kind: GridEntryKind;

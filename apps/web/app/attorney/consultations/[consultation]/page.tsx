@@ -88,9 +88,14 @@ import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
 import { ReferenceStage } from "../../../../src/presentation/reference-stage.tsx";
 import {
   pendingChange,
+  resolveAttorneyClientZones,
   resolveTimeChangeView,
   type TimeChangeView,
 } from "../../../../src/application/time-changes.ts";
+import {
+  CounterpartTime,
+  DualZoneTime,
+} from "../../../../src/presentation/dual-zone.tsx";
 import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
 import {
   CANCELLED_BY_CLIENT_ON,
@@ -509,13 +514,17 @@ function PaymentCard({
 // time change on the attorney's consultation: while pending, the tag, both
 // times, the deadline and the decision (aal2, decided by the database);
 // after a move, the tag "Rescheduled" and its history. Times in the
-// attorney's own zone; no client detail.
+// attorney's own zone; no client detail. DEV-001 release 6 staging fixes
+// (P3 limitations; P4 4.6): the proposed time also in the client's zone when
+// it differs; the deadline stays the absolute instant.
 function TimeChangeCard({
   view,
   consultationId,
+  clientZone,
 }: {
   readonly view: TimeChangeView;
   readonly consultationId: string;
+  readonly clientZone: string | null;
 }) {
   const pending = pendingChange(view, view.serverNow);
   if (
@@ -535,7 +544,13 @@ function TimeChangeCard({
           {`${TIME_CHANGE_ITEM_LEAD} `}
           <LocalTime at={view.from_start} style="day-time" />
           {" → "}
-          <LocalTime at={view.to_start} style="day-time" />
+          <DualZoneTime
+            at={view.to_start}
+            style="day-time"
+            otherZone={clientZone}
+            otherName="the client"
+            ownLabel="with-other"
+          />
         </p>
         <p className="xs">
           {`${RESPOND_BY} `}
@@ -682,6 +697,17 @@ export default async function AttorneyConsultationPage({
   const change =
     changeRead !== null && changeRead.status === "ready"
       ? changeRead.view
+      : null;
+  // DEV-001 release 6 staging fixes (P3 limitations; P4 4.6): the client's
+  // zone, for the proposed and the current (possibly new) time (none
+  // readable: the attorney's time alone).
+  const clientZone =
+    record.path === "scheduled"
+      ? ((
+          await resolveAttorneyClientZones(ATTORNEY_TIME_CHANGE_SOURCES, [
+            record.id,
+          ])
+        ).get(record.id) ?? null)
       : null;
   const names = { attorney: null, client: null };
   const copy = isReference(timing)
@@ -986,7 +1012,11 @@ export default async function AttorneyConsultationPage({
           </>
         ) : null}
         {change === null ? null : (
-          <TimeChangeCard view={change} consultationId={record.id} />
+          <TimeChangeCard
+            view={change}
+            consultationId={record.id}
+            clientZone={clientZone}
+          />
         )}
         <Facts
           items={[
@@ -1006,6 +1036,11 @@ export default async function AttorneyConsultationPage({
                       <LocalTime at={record.bookingStart} style="day-time" />
                       {" to "}
                       <LocalTime at={record.bookingEnd} style="time" />
+                      <CounterpartTime
+                        at={record.bookingStart}
+                        otherZone={clientZone}
+                        otherName="the client"
+                      />
                     </>,
                   ],
                 ] as const)),

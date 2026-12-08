@@ -49,6 +49,10 @@ import {
 } from "./professional-identity.ts";
 import type { JobScope } from "./job-worker.ts";
 import {
+  CONSULTATION_STATES,
+  type ConsultationState,
+} from "./attorney-requests.ts";
+import {
   isOneOf,
   isTimestamp,
   isUuid,
@@ -134,6 +138,9 @@ export const EARNINGS_COLUMNS = Object.freeze([
   "attributed_minor",
   "reversed_minor",
   "net_minor",
+  // DEV-001 release 6 staging fixes (P3, ATT:1511, 1827): the state of the
+  // Request's Consultation (the attorney's own; null when none).
+  "consultation_state",
 ]);
 
 // client_authorize_payment's own fixed outcomes.
@@ -804,6 +811,9 @@ export type EarningLine = {
   readonly attributedMinor: number;
   readonly reversedMinor: number;
   readonly netMinor: number;
+  // DEV-001 release 6 staging fixes (P3): the Request's Consultation's state
+  // (null when the Request has none).
+  readonly consultationState: ConsultationState | null;
 };
 
 export type EarningsTotal = {
@@ -836,7 +846,12 @@ function readEarning(row: unknown): EarningLine | null {
   const attributed = f.get("attributed_minor");
   const reversed = f.get("reversed_minor");
   const net = f.get("net_minor");
+  const consultationState = f.get("consultation_state");
   if (
+    !(
+      consultationState === null ||
+      (CONSULTATION_STATES as readonly unknown[]).includes(consultationState)
+    ) ||
     !isUuid(paymentId) ||
     !isUuid(requestId) ||
     !nullableTime(capturedAt) ||
@@ -856,6 +871,7 @@ function readEarning(row: unknown): EarningLine | null {
     attributedMinor: attributed,
     reversedMinor: reversed,
     netMinor: net as number,
+    consultationState: consultationState as ConsultationState | null,
   });
 }
 

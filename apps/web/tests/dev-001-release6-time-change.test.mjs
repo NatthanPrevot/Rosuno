@@ -45,11 +45,14 @@ import {
   attorneyChangeGroups,
   canPickNewTime,
   effectiveState,
+  MAX_RELEASED_DAYS,
   parseTimeChangeOutcome,
   pendingChange,
   readAttorneyTimeChange,
   readTimeChangeView,
   requestDestinationOf,
+  resolveAttorneyClientZones,
+  resolveReleasedTimes,
   resolveTimeChangeStarts,
   resolveTimeChangeView,
   runTimeChangeCommand,
@@ -1288,34 +1291,362 @@ test("TC-17. the pages: the client's consultation reads its time change (status 
   );
 });
 
-test('TC-18. the calendar draws the cancelled Bookings\' times and the times Bookings were moved from (sem-cxl, sem-moved), never as booked (the day plans read only the calendar entries), with the legend "Cancelled / moved" and the "Cancelled & moved" list', () => {
+test('TC-18. the calendar draws the cancelled, moved and completed Bookings\' times read for the displayed days (sem-cxl, sem-moved, sem-done), never as booked (the day plans read only the calendar entries), with the legend "Completed" and "Cancelled / moved"', () => {
   assert.equal(labels.LEGEND_CANCELLED_MOVED, "Cancelled / moved");
   assert.equal(labels.FILTER_CANCELLED_MOVED, "Cancelled & moved");
   assert.equal(labels.CALENDAR_CANCELLED, "Cancelled");
   assert.equal(labels.CALENDAR_MOVED, "Moved");
+  assert.equal(labels.CALENDAR_COMPLETED, "Completed");
+  assert.equal(labels.LEGEND_COMPLETED, "Completed");
   const week = flat(read("app/attorney/schedule/week/page.tsx"));
-  assert.match(week, /cancelled: "w-ev sem-cxl", moved: "w-ev sem-moved",/);
   assert.match(
     week,
-    /const grid = weekGridOf\(dates, \[\.\.\.entries, \.\.\.released\], view\.zone\);/,
+    /cancelled: "w-ev sem-cxl", moved: "w-ev sem-moved", completed: "w-ev sem-done",/,
   );
-  assert.match(week, /<summary>\{FILTER_CANCELLED_MOVED\}<\/summary>/);
+  assert.match(
+    week,
+    /cancelled: "w-tlb sem-cxl", moved: "w-tlb sem-moved", completed: "w-tlb sem-done",/,
+  );
+  // DEV-001 release 6 staging fixes (P3 limitations): read for the days
+  // read themselves (a day either side for any zone), never the recent
+  // history or a count of recent changes.
+  assert.ok(
+    week.includes(
+      "await resolveReleasedTimes( ATTORNEY_TIME_CHANGE_SOURCES, `${addDays(view.days[0].date, -1)}T00:00:00Z`, `${addDays(view.days[view.days.length - 1].date, 2)}T00:00:00Z`, );",
+    ),
+  );
+  assert.doesNotMatch(
+    week,
+    /resolveAttorneyHistory|workspace-adapter|change\.state === "accepted"|<details/,
+  );
+  assert.ok(
+    week.includes(
+      "const grid = weekGridOf( dates, [...entries.filter((entry) => shownUnder(hidden, entry.kind)), ...released], view.zone, );",
+    ),
+  );
+  // The agenda lists them too, under the same toggles.
+  assert.ok(week.includes("...releasedRowsOf(plan.date),"));
+  assert.match(
+    week,
+    /<i className="lg sem-done" aria-hidden="true"><\/i> \{LEGEND_COMPLETED\}/,
+  );
   assert.match(
     week,
     /<i className="lg sem-cxl" aria-hidden="true"><\/i> \{LEGEND_CANCELLED_MOVED\}/,
-  );
-  // The moved times are the accepted changes' earlier times; the cancelled
-  // ones the attorney's own cancelled consultations.
-  assert.match(
-    week,
-    /change\.state === "accepted" && change\.fromStart !== null/,
-  );
-  assert.match(
-    week,
-    /entry\.state === "cancelled" && entry\.bookingStart !== null/,
   );
   // No day plan ever counts them.
   for (const call of week.match(/dayPlanOf\([^)]*\)/g)) {
     assert.doesNotMatch(call, /released/, call);
   }
+});
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P3 limitations)
+// ---------------------------------------------------------------------------
+
+const RELEASED_FROM = "2027-03-07T00:00:00Z";
+const RELEASED_TO = "2027-03-17T00:00:00Z";
+const BOOKING_A = "00000000-0000-4000-8000-0000000000a1";
+const BOOKING_B = "00000000-0000-4000-8000-0000000000b2";
+const CONSULTATION_B = "00000000-0000-4000-8000-0000000000c2";
+
+function limitationSources(answers, admit = "granted") {
+  const calls = [];
+  const port = {
+    states: async () => ({ kind: "rows", rows: [] }),
+    starts: async () => ({ kind: "rows", rows: [] }),
+    attorneyChanges: async () => ({ kind: "rows", rows: [] }),
+    staffChanges: async () => ({ kind: "rows", rows: [] }),
+    clientZones: async (ids) => {
+      calls.push(["clientZones", ids]);
+      return answers.clientZones(ids);
+    },
+    releasedTimes: async (from, to) => {
+      calls.push(["releasedTimes", from, to]);
+      return answers.releasedTimes(from, to);
+    },
+    call: async () => ({ kind: "rejected" }),
+  };
+  return {
+    calls,
+    sources: {
+      admit: async () => admit,
+      bound: async () => true,
+      port: async () => port,
+    },
+  };
+}
+
+test("TC-19. the released times are read strictly for a range of at most 33 days (cancelled, moved and completed, each its own Booking id and times); a longer, reversed or malformed range reads nothing, and any unreadable row makes the read unavailable", async () => {
+  const row = (overrides = {}) => ({
+    entry_kind: "cancelled",
+    entry_id: BOOKING_A,
+    starts_at: "2027-03-09T15:00:00+00:00",
+    ends_at: "2027-03-09T15:30:00+00:00",
+    ...overrides,
+  });
+  const good = limitationSources({
+    releasedTimes: async () => ({
+      kind: "rows",
+      rows: [
+        row(),
+        row({ entry_kind: "moved", entry_id: BOOKING_B }),
+        row({ entry_kind: "completed", entry_id: CONSULTATION_B }),
+      ],
+    }),
+  });
+  const read = await resolveReleasedTimes(
+    good.sources,
+    RELEASED_FROM,
+    RELEASED_TO,
+  );
+  assert.equal(read.status, "ready");
+  assert.deepEqual(
+    read.times.map((time) => time.kind),
+    ["cancelled", "moved", "completed"],
+  );
+  assert.deepEqual(good.calls, [["releasedTimes", RELEASED_FROM, RELEASED_TO]]);
+  assert.equal(MAX_RELEASED_DAYS, 33);
+  for (const [from, to] of [
+    [RELEASED_FROM, "2027-04-10T00:00:01Z"],
+    [RELEASED_TO, RELEASED_FROM],
+    ["2027-03-07", RELEASED_TO],
+  ]) {
+    const none = limitationSources({
+      releasedTimes: async () => ({ kind: "rows", rows: [row()] }),
+    });
+    assert.deepEqual(await resolveReleasedTimes(none.sources, from, to), {
+      status: "unavailable",
+    });
+    assert.deepEqual(none.calls, []);
+  }
+  for (const bad of [
+    [row({ entry_kind: "superseded" })],
+    [row({ ends_at: "2027-03-09T15:00:00+00:00" })],
+    [{ ...row(), extra: 1 }],
+    [row({ entry_id: "booking" })],
+  ]) {
+    const broken = limitationSources({
+      releasedTimes: async () => ({ kind: "rows", rows: bad }),
+    });
+    assert.deepEqual(
+      await resolveReleasedTimes(broken.sources, RELEASED_FROM, RELEASED_TO),
+      { status: "unavailable" },
+    );
+  }
+  const refused = limitationSources(
+    { releasedTimes: async () => ({ kind: "rows", rows: [row()] }) },
+    { status: "denied" },
+  );
+  assert.deepEqual(
+    await resolveReleasedTimes(refused.sources, RELEASED_FROM, RELEASED_TO),
+    { status: "unavailable" },
+  );
+  assert.deepEqual(refused.calls, []);
+});
+
+test("TC-20. the client's zone beside a proposed or new time: read for the attorney's own Consultations in batches of at most 100, a stored zone or null each; anything unreadable gives no zone (the attorney's time alone); the attorney's pending items, consultation card, dashboard and calendar detail show the time with DualZoneTime (\"for the client\" only when the zones differ) and the deadline stays the absolute instant", async () => {
+  const zones = limitationSources({
+    clientZones: async (ids) => ({
+      kind: "rows",
+      rows: ids.map((id, n) => ({
+        consultation_id: id,
+        timezone_name: n === 0 ? "America/Chicago" : null,
+      })),
+    }),
+  });
+  const ids = Array.from(
+    { length: 150 },
+    (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+  );
+  const map = await resolveAttorneyClientZones(zones.sources, [
+    ...ids,
+    ids[0],
+    "not-a-uuid",
+  ]);
+  assert.equal(map.size, 150);
+  assert.equal(map.get(ids[0]), "America/Chicago");
+  assert.equal(map.get(ids[1]), null);
+  assert.deepEqual(
+    zones.calls.map(([name, batch]) => [name, batch.length]),
+    [
+      ["clientZones", 100],
+      ["clientZones", 50],
+    ],
+  );
+  for (const rows of [
+    [{ consultation_id: ids[0], timezone_name: "Not/AZone" }],
+    [{ consultation_id: CONSULTATION_B, timezone_name: null }],
+    [
+      { consultation_id: ids[0], timezone_name: null },
+      { consultation_id: ids[0], timezone_name: null },
+    ],
+  ]) {
+    const broken = limitationSources({
+      clientZones: async () => ({ kind: "rows", rows }),
+    });
+    assert.equal(
+      (await resolveAttorneyClientZones(broken.sources, [ids[0]])).size,
+      0,
+    );
+  }
+  const dual = (name) => flat(read(name));
+  const line =
+    '<DualZoneTime at={change.toStart} style="day-time" otherZone={clientZone} otherName="the client" ownLabel="with-other" />';
+  const requests = dual("app/attorney/requests/page.tsx");
+  // The pending item, the ended item's new time and its "Moved to" line.
+  assert.equal(requests.split(line).length - 1, 3);
+  assert.ok(
+    requests.includes(
+      '<DualZoneTime at={change.toStart} style="day-time" otherZone={clientZone} otherName="the client" ownLabel="with-other" /> . </>',
+    ),
+  );
+  assert.ok(
+    requests.includes(
+      "const clientZones = await resolveAttorneyClientZones( ATTORNEY_TIME_CHANGE_SOURCES, [...changes.awaiting, ...changes.ended].map( (change) => change.consultationId, ), );",
+    ),
+  );
+  assert.ok(
+    requests.includes(
+      '{`${RESPOND_BY} `} <LocalTime at={change.respondBy} style="day-time" />',
+    ),
+  );
+  const dashboard = dual("app/attorney/dashboard/page.tsx");
+  assert.ok(dashboard.includes(line));
+  assert.ok(
+    dashboard.includes(
+      "clientZone={ awaitingZones.get(change.consultationId) ?? null }",
+    ),
+  );
+  const consultation = dual(
+    "app/attorney/consultations/[consultation]/page.tsx",
+  );
+  assert.ok(
+    consultation.includes(
+      '<DualZoneTime at={view.to_start} style="day-time" otherZone={clientZone} otherName="the client" ownLabel="with-other" />',
+    ),
+  );
+  assert.ok(
+    consultation.includes(
+      '<CounterpartTime at={record.bookingStart} otherZone={clientZone} otherName="the client" />',
+    ),
+  );
+  assert.ok(
+    consultation.includes(
+      '{`${RESPOND_BY} `} <LocalTime at={view.respond_by} style="day-time" />',
+    ),
+  );
+  const week = dual("app/attorney/schedule/week/page.tsx");
+  assert.ok(
+    week.includes(
+      '<DualZoneTime at={change.toStart} otherZone={zones.get(change.consultationId) ?? null} otherName="the client" ownLabel="with-other" />',
+    ),
+  );
+  // The in-app notices and emails name no time (the linked page shows it).
+  for (const type of NOTIFICATION_TYPES.filter((t) =>
+    t.startsWith("time_change_"),
+  )) {
+    assert.doesNotMatch(
+      `${NOTIFICATION_LABELS[type]} ${EMAIL_TEMPLATES[type].line}`,
+      /\d/,
+      type,
+    );
+  }
+});
+
+test('TC-21. the calendar\'s "Show on calendar" toggles (ATT:305, 1930): Confirmed, Held requests, Completed, Cancelled & moved and Time off, each a link toggling its kinds in the query value hide (strictly read: known keys, each once; anything else hides nothing), kept by every calendar link; open hours, preparation and recovery are always shown; the month offers only the kinds it draws', () => {
+  assert.equal(labels.SHOW_ON_CALENDAR, "Show on calendar");
+  assert.equal(labels.FILTER_CONFIRMED, "Confirmed");
+  assert.equal(labels.FILTER_HELD, "Held requests");
+  assert.equal(labels.FILTER_COMPLETED, "Completed");
+  assert.equal(labels.FILTER_TIME_OFF, "Time off");
+  const week = flat(read("app/attorney/schedule/week/page.tsx"));
+  for (const filter of [
+    '{ key: "conf", label: FILTER_CONFIRMED, swatch: "sem-conf", kinds: ["booking", "consultation"], }',
+    '{ key: "hold", label: FILTER_HELD, swatch: "sem-hold", kinds: ["hold", "time_change"], }',
+    '{ key: "done", label: FILTER_COMPLETED, swatch: "sem-done", kinds: ["completed"], }',
+    '{ key: "cxl", label: FILTER_CANCELLED_MOVED, swatch: "sem-cxl", kinds: ["cancelled", "moved"], }',
+    '{ key: "off", label: FILTER_TIME_OFF, swatch: "sem-off", kinds: ["blackout"], }',
+  ]) {
+    assert.ok(week.includes(filter), filter);
+  }
+  // hiddenOf, run as written.
+  const source = read("app/attorney/schedule/week/page.tsx");
+  const fn = source.slice(
+    source.indexOf("function hiddenOf("),
+    source.indexOf("// Whether a kind of time is shown"),
+  );
+  const js = ts.transpileModule(
+    `const FILTERS = [{key:"conf"},{key:"hold"},{key:"done"},{key:"cxl"},{key:"off"}]; const FILTER_KEYS = FILTERS.map((f) => f.key); ${fn.replace(": readonly FilterKey[]", "")} export { hiddenOf };`,
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.ESNext,
+        target: ts.ScriptTarget.ES2022,
+      },
+    },
+  ).outputText;
+  const dir = mkdtempSync(join(tmpdir(), "tc21-"));
+  try {
+    const file = join(dir, "hidden.mjs");
+    writeFileSync(file, js);
+    return import(pathToFileURL(file).href)
+      .then(({ hiddenOf }) => {
+        assert.deepEqual(hiddenOf("cxl"), ["cxl"]);
+        assert.deepEqual(hiddenOf("off,conf"), ["conf", "off"]);
+        for (const bad of [
+          "",
+          "cxl,cxl",
+          "cxl,nope",
+          ["cxl"],
+          undefined,
+          "x".repeat(65),
+        ]) {
+          assert.deepEqual(hiddenOf(bad), [], String(bad));
+        }
+      })
+      .finally(() => rmSync(dir, { recursive: true, force: true }));
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+});
+
+test("TC-22. a time-change week link keeps the toggles, and every calendar link is built with them", () => {
+  const week = flat(read("app/attorney/schedule/week/page.tsx"));
+  assert.ok(
+    week.includes('hidden.length === 0 ? null : `hide=${hidden.join(",")}`,'),
+  );
+  for (const link of [
+    "calendarHref(mode, next, hidden)",
+    "calendarHref(mode, null, hidden)",
+    'calendarHref("day", day.date, hidden)',
+    'calendarHref("day", plan.date, hidden)',
+    "calendarHref( option, anchor === view.today ? null : shownDate, hidden, )",
+  ]) {
+    assert.ok(week.includes(link), link);
+  }
+  assert.equal(week.match(/calendarHref\(/g).length, 7);
+  assert.ok(
+    week.includes(
+      '<nav className="row l-g8 aw-calfilters" aria-label={SHOW_ON_CALENDAR}>',
+    ),
+  );
+  assert.ok(
+    week.includes(
+      '(mode === "month" ? FILTERS.filter( (filter) => filter.key !== "done" && filter.key !== "cxl", ) : FILTERS ).map((filter) => {',
+    ),
+  );
+});
+
+test('TC-23. the earnings ledger row of a cancelled Consultation (ATT:1511, 1827; AC-3): "Per cancellation policy" and "Cancelled — any fee outcome follows cancellation policy." with the open item #20 placeholder, beside the ledger\'s own figures (nothing decided)', () => {
+  const page = flat(read("app/attorney/earnings/page.tsx"));
+  assert.ok(
+    page.includes(
+      '{line.consultationState === "cancelled" ? ( <span className="xs subtle aw-lnote"> <span className="tag">{EARNINGS_CANCELLED}</span>{" "} {`${LEDGER_CANCELLED} `} <span className="ph">{OPEN_ITEM_PLACEHOLDER}</span> </span> ) : null}',
+    ),
+  );
+  assert.match(
+    read("app/styles/product-attorney.css"),
+    /\.aw \.aw-ledger \.aw-lnote \{\n {2}grid-column: 1 \/ -1;\n\}/,
+  );
 });

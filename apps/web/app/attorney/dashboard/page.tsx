@@ -220,12 +220,14 @@ import { resolveTimingViews } from "../../../src/application/consultation-timing
 import {
   attorneyChangeGroups,
   pendingChange,
+  resolveAttorneyClientZones,
   resolveAttorneyTimeChanges,
   resolveTimeChangeViews,
   type AttorneyTimeChange,
   type TimeChangeView,
 } from "../../../src/application/time-changes.ts";
 import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
+import { DualZoneTime } from "../../../src/presentation/dual-zone.tsx";
 import {
   RESPOND_BY,
   TAG_MOVED,
@@ -389,8 +391,16 @@ function QueueRow({
 
 // DEV-001 release 6 staging fixes (P3, P3 spec 4.5): a client's time change
 // waiting for the attorney: both times, the deadline and the time left; the
-// decision is on the Requests page item it opens.
-function TimeChangeRow({ change }: { readonly change: AttorneyTimeChange }) {
+// decision is on the Requests page item it opens. DEV-001 release 6 staging
+// fixes (P3 limitations; P4 4.6): the proposed time also in the client's zone
+// when it differs; the deadline stays the absolute instant.
+function TimeChangeRow({
+  change,
+  clientZone,
+}: {
+  readonly change: AttorneyTimeChange;
+  readonly clientZone: string | null;
+}) {
   const left = timeLeftText(Date.parse(change.respondBy), change.serverNow);
   return (
     <div className="w-qr">
@@ -403,7 +413,13 @@ function TimeChangeRow({ change }: { readonly change: AttorneyTimeChange }) {
               <LocalTime at={change.fromStart} style="day-time" />
             )}
             {" → "}
-            <LocalTime at={change.toStart} style="day-time" />
+            <DualZoneTime
+              at={change.toStart}
+              style="day-time"
+              otherZone={clientZone}
+              otherName="the client"
+              ownLabel="with-other"
+            />
           </span>
           <span className="kind scheduled">{TAG_TIME_CHANGE_REQUESTED}</span>
         </span>
@@ -726,6 +742,12 @@ export default async function AttorneyDashboardPage({
     changesRead.status === "ready"
       ? attorneyChangeGroups(changesRead.changes).awaiting
       : [];
+  // DEV-001 release 6 staging fixes (P3 limitations): each waiting change's
+  // client zone (none readable: the attorney's time alone).
+  const awaitingZones = await resolveAttorneyClientZones(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    awaitingChanges.map((change) => change.consultationId),
+  );
   const comingChanges = await resolveTimeChangeViews(
     ATTORNEY_TIME_CHANGE_SOURCES,
     coming
@@ -796,7 +818,13 @@ export default async function AttorneyDashboardPage({
                     <QueueRow key={entry.id} entry={entry} now={now} />
                   ))}
                   {awaitingChanges.map((change) => (
-                    <TimeChangeRow key={change.id} change={change} />
+                    <TimeChangeRow
+                      key={change.id}
+                      change={change}
+                      clientZone={
+                        awaitingZones.get(change.consultationId) ?? null
+                      }
+                    />
                   ))}
                 </>
               )}

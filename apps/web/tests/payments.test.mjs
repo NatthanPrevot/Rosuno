@@ -1365,6 +1365,10 @@ test("S7-15. the attorney's earnings: only with the attorney principal, read str
     attributed_minor: 4500,
     reversed_minor: 1000,
     net_minor: 3500,
+    // DEV-001 release 6 staging fixes (P3 limitations, 20261224050000)
+    // re-pin: each line also carries its Consultation's state (null: none),
+    // read strictly with the rest.
+    consultation_state: null,
     ...overrides,
   });
   const sourcesOf = (stage, answer) => ({
@@ -1411,12 +1415,24 @@ test("S7-15. the attorney's earnings: only with the attorney principal, read str
     rows([line({ net_minor: 1 })]),
     rows([line(), line()]),
     UNREADABLE,
+    // DEV-001 release 6 staging fixes (P3 limitations): an unknown state or
+    // a line without the column is unreadable.
+    rows([line({ consultation_state: "moved" })]),
+    rows([
+      Object.fromEntries(
+        Object.entries(line()).filter(([key]) => key !== "consultation_state"),
+      ),
+    ]),
   ]) {
     assert.equal(
       (await resolveAttorneyEarnings(sourcesOf("approved", bad))).status,
       "unavailable",
     );
   }
+  const cancelled = await resolveAttorneyEarnings(
+    sourcesOf("approved", rows([line({ consultation_state: "cancelled" })])),
+  );
+  assert.equal(cancelled.lines[0].consultationState, "cancelled");
 });
 
 // ---------------------------------------------------------------------------

@@ -428,6 +428,21 @@
 .aw .aw-end {
   text-align: right;
 }
+/* DEV-001 release 6 staging fixes (P3 limitations): the calendar's "Show on
+   calendar" toggles; a hidden kind is struck through. */
+.aw .aw-calfilters {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.aw .aw-calf-off {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+/* DEV-001 release 6 staging fixes (P3): a cancelled Consultation's line note,
+   across the whole row. */
+.aw .aw-ledger .aw-lnote {
+  grid-column: 1 / -1;
+}
 .aw .aw-lk {
   position: absolute;
   width: 1px;
