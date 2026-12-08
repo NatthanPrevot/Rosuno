@@ -410,7 +410,9 @@ export function isLocalTime(value: unknown): value is string {
 
 // DEV-001 release 6 staging fixes (P4): also a live or accepted Talk Now
 // Consultation, and the preparation before and the recovery after a
-// commitment (no client identity).
+// commitment (no client identity). DEV-001 release 6 staging fixes (P3,
+// 20261224010000): and an active time change's held new time (state
+// "pending"; no client identity).
 export const ENTRY_KINDS = Object.freeze([
   "window",
   "blackout",
@@ -419,6 +421,7 @@ export const ENTRY_KINDS = Object.freeze([
   "consultation",
   "preparation",
   "recovery",
+  "time_change",
 ] as const);
 export type EntryKind = (typeof ENTRY_KINDS)[number];
 

@@ -37,6 +37,9 @@ export const ENTRY_LABELS: Readonly<Record<EntryKind, string>> = Object.freeze({
   consultation: "Talk Now consultation",
   preparation: "Preparation before each consultation",
   recovery: "Recovery after each consultation",
+  // DEV-001 release 6 staging fixes (P3, ATT:350): a time change's held new
+  // time (tagged "Time change requested" where it is drawn).
+  time_change: "Held request · not booked",
 });
 
 export const OUTCOME_MESSAGES: Readonly<

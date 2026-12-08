@@ -358,6 +358,12 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
     consultation_joinable: "Your consultation can be joined now",
     consultation_flagged: "Rosuno has flagged this consultation for review.",
     consultation_started: "Your consultation has started — join now.",
+    // DEV-001 release 6 staging fixes (P3, spec section 5; MAIN:4285, 2757):
+    // the time-change notices (the linked page shows the times).
+    time_change_requested: "A time change is waiting for your decision",
+    time_change_accepted: "Your consultation was moved to a new time",
+    time_change_not_accepted: "Your consultation time wasn't changed",
+    time_change_withdrawn: "A time change request was withdrawn",
   });
 
 // DEV-001 release 6 staging fixes (P2, spec section 5): the role's own line

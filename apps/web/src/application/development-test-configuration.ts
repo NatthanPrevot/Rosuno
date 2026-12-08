@@ -133,6 +133,8 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
       // consultation timing reference values (P2 spec section 7: automatic
       // start 10 minutes, report from 5, absence recorded at 10, first-join
       // cut-off 15, waiting tolerance 2; development values only).
+      // DEV-001 release 6 staging fixes (P3): the rescheduling minimum's
+      // reference value (P3 spec section 7: 5 minutes; development only).
       {
         minimum_notice_seconds: 2700,
         instant_request_response_window_seconds: 300,
@@ -155,6 +157,7 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
         consultation_client_absence_evidence_seconds: 600,
         consultation_first_join_cutoff_seconds: 900,
         consultation_waiting_tolerance_seconds: 120,
+        reschedule_minimum_response_seconds: 300,
         scheduled_response_hours: {
           mon: [["08:00", "20:00"]],
           tue: [["08:00", "20:00"]],

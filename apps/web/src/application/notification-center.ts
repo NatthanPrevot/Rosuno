@@ -101,8 +101,10 @@ export const ACKNOWLEDGE_OUTCOMES = Object.freeze([
 // Overview.
 // DEV-001 release 6 staging fixes (F18): or the client's own payment record
 // (refund_confirmed only; P4: and payment_review_opened).
+// DEV-001 release 6 staging fixes (P3): or the attorney's pending time change
+// on the Requests page (time_change_requested only).
 const LINK_PATH =
-  /^(?:\/client\/payments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)|\/attorney\/practice-areas(?:\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?|\/attorney\/(?:application|dashboard))$/;
+  /^(?:\/attorney\/requests#time-change-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\/client\/payments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)|\/attorney\/practice-areas(?:\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?|\/attorney\/(?:application|dashboard))$/;
 const PRACTICE_AREA_TYPES: readonly string[] = Object.freeze([
   "practice_area_information_requested",
   "practice_area_request_decided",
@@ -214,6 +216,11 @@ function readEntry(row: unknown): CenterEntry | null {
     (typeof link === "string" &&
       type === "request_withdrawn" &&
       !link.startsWith("/attorney/requests/")) ||
+    // DEV-001 release 6 staging fixes (P3): only a requested time change
+    // links to the Requests page's pending item.
+    (typeof link === "string" &&
+      link.startsWith("/attorney/requests#") !==
+        (type === "time_change_requested")) ||
     (typeof link === "string" &&
       link.startsWith("/client/payments/") !==
         (type === "refund_confirmed" || type === "payment_review_opened")) ||

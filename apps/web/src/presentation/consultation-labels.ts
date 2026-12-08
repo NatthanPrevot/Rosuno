@@ -195,14 +195,13 @@ export const END_CONFIRM_BODY =
 export const END_KEEP_LABEL = "Keep going";
 export const END_CONFIRM_LABEL = "End consultation";
 export const END_EARLY_CONFIRM_LABEL = "End early by agreement";
-// The design's interim reschedule notice (G3 BA-6; DM OQ20): not built.
+// The design's record action (CLI:812).
 export const RESCHEDULE_OR_CANCEL = "Reschedule or cancel";
-// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 18): the reference
-// gate text (P8 Client, open item #20).
-export const RESCHEDULE_GATE =
-  "Rescheduling keeps the same consultation with a new time. Who can reschedule or cancel, how late, and what happens to fees haven’t been decided, so nothing changes here.";
-export const RESCHEDULE_PLACEHOLDER =
-  "[Rescheduling and cancellation rules — open item #20]";
+// DEV-001 release 6 staging fixes (P3, R10: supersedes CORRECTIONS-SPEC item
+// 18's gate text and its placeholder): the fail-closed line while the
+// rescheduling minimum is not configured; the rescheduling itself is built
+// (time-change-labels.ts).
+export const RESCHEDULE_GATE = "Rescheduling isn’t available yet.";
 
 export const JOIN_LABEL = "Join the consultation room";
 export const REJOIN_LABEL = "Rejoin the consultation room";

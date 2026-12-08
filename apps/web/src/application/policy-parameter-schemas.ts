@@ -602,6 +602,19 @@ const SCHEDULING: ParameterSchema = {
       86400,
       "seconds",
     ),
+    // DEV-001 release 6 staging fixes (P3, rescheduling; RS-T07): the least
+    // time an attorney is given to answer a client's time change.
+    // Configuration only, no default: unset, rescheduling is unavailable.
+    {
+      ...optionalWhole(
+        "reschedule_minimum_response_seconds",
+        "Least time an attorney is given to answer a time change",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "A client's time change is refused when the attorney would have less than this to answer it. Needs the join window and the time kept before a held time. Unset: rescheduling is unavailable.",
+    },
     // DEV-001 release 6 staging fixes (owner decision of 2026-12-07): a
     // room-closing grace, not time a consultation may run over (0 is
     // accepted: the room closes at the booked end).
@@ -1420,6 +1433,25 @@ export function schedulingPolicyWarnings(
     warnings.push(
       "Joining opens exactly when the time kept before a held time begins; with consultation timing set it should open later.",
     );
+  }
+  // DEV-001 release 6 staging fixes (P3): the rescheduling minimum against
+  // the values the time-change deadline is built from.
+  const rescheduleMinimum = n("reschedule_minimum_response_seconds");
+  if (rescheduleMinimum !== null) {
+    if (join === null || preSlot === null) {
+      warnings.push(
+        "The least time to answer a time change is set, but rescheduling stays unavailable until the join window and the time kept before a held time are set too.",
+      );
+    }
+    const holdWindow = n("hold_response_window_seconds");
+    const shortest = [ceiling, holdWindow].filter(
+      (value): value is number => value !== null,
+    );
+    if (shortest.some((value) => value < rescheduleMinimum)) {
+      warnings.push(
+        "The least time to answer a time change is longer than the scheduled response window or the time to answer a held time, so every time change will be refused.",
+      );
+    }
   }
   const notice = n("minimum_notice_seconds");
   const minimum = n("scheduled_minimum_response_seconds");

@@ -32,7 +32,8 @@ export type OffItem = {
 // Talk Now Consultation).
 export type BusyItem = {
   readonly key: string;
-  readonly kind: "booking" | "hold" | "consultation";
+  // DEV-001 release 6 staging fixes (P3): and a time change's held new time.
+  readonly kind: "booking" | "hold" | "consultation" | "time_change";
   readonly from: number;
   readonly until: number;
 };

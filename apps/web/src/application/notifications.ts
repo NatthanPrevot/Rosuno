@@ -96,6 +96,14 @@ export const NOTIFICATION_TYPES = Object.freeze([
   "consultation_joinable",
   "consultation_flagged",
   "consultation_started",
+  // DEV-001 release 6 staging fixes (P3, 20261224030000): a client's time
+  // change waiting for the attorney (the attorney), accepted (the client),
+  // declined or not answered in time (the client) and withdrawn by the client
+  // (the attorney). Always sent (transactional).
+  "time_change_requested",
+  "time_change_accepted",
+  "time_change_not_accepted",
+  "time_change_withdrawn",
 ] as const);
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -384,6 +392,24 @@ export const EMAIL_TEMPLATES: Readonly<
   consultation_started: {
     subject: "Your consultation has started",
     line: "Your consultation has started — join now.",
+  },
+  // DEV-001 release 6 staging fixes (P3, spec section 5): fixed, with no
+  // name and no time (the linked page shows them).
+  time_change_requested: {
+    subject: "A time change is waiting for your decision",
+    line: "A client asked to move a consultation to a new time.",
+  },
+  time_change_accepted: {
+    subject: "Your consultation was rescheduled",
+    line: "Your consultation was moved to a new time.",
+  },
+  time_change_not_accepted: {
+    subject: "Your consultation time wasn't changed",
+    line: "Your original consultation time is unchanged.",
+  },
+  time_change_withdrawn: {
+    subject: "A time change request was withdrawn",
+    line: "The client withdrew their request to move a consultation. The original time stays booked.",
   },
 });
 

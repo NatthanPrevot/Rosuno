@@ -22,6 +22,7 @@ import type {
 } from "../application/consultation-request.ts";
 import type { BookingMatterState } from "../application/booking-matter.ts";
 import type { Tone } from "./design-system.tsx";
+import { notWithdrawable } from "./time-change-labels.ts";
 
 export const REQUEST_STATE_LABELS: Readonly<
   Record<RequestState, { readonly label: string; readonly tone: Tone }>
@@ -464,7 +465,10 @@ export function requestMessage(state: RequestActionState): {
   }
 }
 
-export function withdrawMessage(state: WithdrawActionState): {
+export function withdrawMessage(
+  state: WithdrawActionState,
+  first: string | null = null,
+): {
   readonly tone: Tone;
   readonly title: string;
   readonly body: string;
@@ -484,11 +488,13 @@ export function withdrawMessage(state: WithdrawActionState): {
         title: "Request expired",
         body: "This request had already expired, so there is nothing to withdraw.",
       };
+    // DEV-001 release 6 staging fixes (P3, REQ:299): an accepted Request is
+    // rescheduled or cancelled from its consultation (the form links it).
     case "not-withdrawable":
       return {
         tone: "warning",
         title: "Cannot be withdrawn",
-        body: "This request can no longer be withdrawn.",
+        body: notWithdrawable(first),
       };
     case "not-found":
       return {
