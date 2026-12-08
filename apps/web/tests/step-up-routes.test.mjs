@@ -717,8 +717,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
           : requests
             ? // DEV-001: and the workspace presence's incoming poll.
               // DEV-001 release 6 (pass 17a): now its one call per tick
-              // (presenceTick), the same count.
-              3
+              // (presenceTick), the same count. DEV-001 release 6 staging
+              // fixes (P3): and the time change decision
+              // (decideTimeChangeAction), through the same guarded helper.
+              4
             : consultations
               ? // DEV-001 release 6 staging fixes (P2): and the reference
                 // model's join, presence tick and timing commands (three

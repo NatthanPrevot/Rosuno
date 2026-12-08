@@ -1472,7 +1472,9 @@ test("S11-16. the new participant pages are server pages rendered per request an
     read("app/client/consultations/[consultation]/page.tsx"),
     // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 15): the
     // booked start also bounds cancellation on the scheduled path.
-    /<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record, view\.serverNow\)\}\s+\/>/,
+    // DEV-001 release 6 staging fixes (P3) re-pin: and the panel says when
+    // a pending time change closes with it.
+    /<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record, view\.serverNow\)\}\s+changePending=\{changePending\}\s+\/>/,
   );
   assert.match(
     read("app/attorney/consultations/[consultation]/page.tsx"),

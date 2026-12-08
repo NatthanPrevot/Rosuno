@@ -1208,9 +1208,12 @@ test("T-13. the pages: the reference model renders the room stage (no Start, the
     clientPage,
     /const cancelDrawn = timing === null \|\| timing\.request_path === "scheduled";/,
   );
+  // DEV-001 release 6 staging fixes (P3) re-pin: the disclosure also
+  // carries the rescheduling choice and the panel whether a time change is
+  // pending (its modal's extra line); the cancellation is drawn as before.
   assert.match(
     clientPage,
-    /\{cancelDrawn \? \(\s*<RescheduleOrCancel available=\{cancellable\(record, view\.serverNow\)\}>\s*<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record, view\.serverNow\)\}\s+\/>/,
+    /\{cancelDrawn \? \(\s*<RescheduleOrCancel\s+available=\{cancellable\(record, view\.serverNow\)\}\s+reschedule=\{reschedule\}\s*>\s*<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record, view\.serverNow\)\}\s+changePending=\{changePending\}\s+\/>/,
   );
   // The presence tick is mounted after Join (the room), for both roles.
   assert.match(

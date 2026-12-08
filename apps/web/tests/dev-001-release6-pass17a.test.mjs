@@ -472,7 +472,10 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // recovery choices), the end-by-agreement proposal's Withdraw, Agree and
   // Keep going, Propose ending now, the end dialog's confirmation, and the
   // staff timeline's Show description (seven more) // DEV-001
-  assert.equal(shared, 166);
+  // DEV-001 release 6 staging fixes (P3) re-pin: the time change's Withdraw
+  // time change, the review's Send request, and the attorney's Accept and
+  // Decline request (four more) // DEV-001
+  assert.equal(shared, 170);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

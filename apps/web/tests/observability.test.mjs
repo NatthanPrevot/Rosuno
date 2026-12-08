@@ -465,6 +465,11 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "app/client/complaints/actions.ts",
     "app/client/complaints/page.tsx",
     "app/client/consultations/[consultation]/page.tsx",
+    // DEV-001 release 6 staging fixes (P3): the reschedule page and the
+    // client's time change starts (a view unavailable, with the route and
+    // outcome only).
+    "app/client/consultations/[consultation]/reschedule/page.tsx",
+    "app/client/consultations/[consultation]/reschedule/starts/route.ts",
     "app/client/consultations/actions.ts",
     "app/client/consultations/page.tsx",
     // DEV-001 pass 9: the client's documents page (a view unavailable, with
@@ -520,6 +525,9 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     // DEV-001 release 6 staging fixes (P2): the consultation timing adapter
     // (a timing call failed: the operation and its failure class only).
     "src/infrastructure/consultations/consultation-timing-adapter.ts",
+    // DEV-001 release 6 staging fixes (P3): the time-change adapter (a call
+    // failed: the operation and its failure class only).
+    "src/infrastructure/consultations/time-change-adapter.ts",
     "src/infrastructure/discovery/discovery-adapter.ts",
     "src/infrastructure/identity/authentication-abuse-control.ts",
     "src/infrastructure/identity/authenticator-provider.ts",

@@ -883,10 +883,14 @@ test("S8-APP-6. wording: every decision outcome has its own fixed message; nothi
 });
 
 test("S8-APP-7. the attorney request routes are exactly the gated queue, the gated request page, its forms and its gated actions; the pages read nothing of their own from the request beyond the request id segment, never the client's message or Intake, and reach the database only through the attorney request use cases and production sources, without a privileged client; the workspace links to the queue", () => {
+  // DEV-001 release 6 staging fixes (P3) re-pin: and exactly the time
+  // change decision form (a client module posting only through the gated
+  // decideTimeChangeAction).
   assert.deepEqual(filesIn("app/attorney/requests/"), [
     "app/attorney/requests/[request]/forms.tsx",
     "app/attorney/requests/[request]/page.tsx",
     "app/attorney/requests/actions.ts",
+    "app/attorney/requests/forms.tsx",
     "app/attorney/requests/page.tsx",
   ]);
   const queue = codeOf(read("app/attorney/requests/page.tsx"));
@@ -934,10 +938,15 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
     'revalidatePath("/attorney/consultations");',
     'revalidatePath("/attorney/schedule/week");',
     "revalidatePath(`/attorney/requests/${request}`);",
+    // DEV-001 release 6 staging fixes (P3) re-pin: the time change decision
+    // through the same gate and the time-change use case, and the decided
+    // change's Consultation page (named only by its checked id).
+    'return gated(() =>\n    runTimeChangeCommand(ATTORNEY_TIME_CHANGE_SOURCES, "decide", formData).then(',
+    "revalidatePath(`/attorney/consultations/${consultation}`);",
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
-  assert.equal(codeOf(actions).match(/revalidatePath\(/g).length, 5);
+  assert.equal(codeOf(actions).match(/revalidatePath\(/g).length, 6);
   const forms = read("app/attorney/requests/[request]/forms.tsx");
   assert.match(forms, /^"use client";\n/);
   // DEV-001: the decision panel's two forms, then the Overview's inline

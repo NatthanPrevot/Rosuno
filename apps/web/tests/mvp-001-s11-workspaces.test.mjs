@@ -426,6 +426,23 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
         );
         continue;
       }
+      // DEV-001 release 6 staging fixes (P3, ATT:350, 362): the calendar's
+      // held new time of a client's time change offers the Requests page's
+      // own decision form (TimeChangeDecision, posting the gated
+      // decideTimeChangeAction); the page itself still renders no form and
+      // offers no action of its own (checked above).
+      if (
+        file === "app/attorney/schedule/week/page.tsx" &&
+        specifier === "../../requests/forms.tsx"
+      ) {
+        assert.ok(
+          source.includes(
+            '\nimport { TimeChangeDecision } from "../../requests/forms.tsx";\n',
+          ),
+          file,
+        );
+        continue;
+      }
       // DEV-001 release 6 (pass 18a; decision register row 38): the
       // Overview's activation panel offers Go live and Pause through their
       // own client module (posting the gated activation action); the page
@@ -2702,8 +2719,13 @@ function databaseVocabulary() {
   );
   const array = body.slice(body.indexOf("array["), body.indexOf("]::text[]"));
   const types = [...array.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  // DEV-001 release 6 staging fixes (P3) re-pin: a pair whose sources are a
+  // list is written over two lines (time_change_not_accepted: declined or
+  // lapsed); any whitespace before "and" is read as one pair.
   const checked = [
-    ...text.matchAll(/notification_type = '([a-z_]+)' and source_event_type/g),
+    ...text.matchAll(
+      /notification_type = '([a-z_]+)'\s+and source_event_type/g,
+    ),
   ].map((m) => m[1]);
   return { latest, types, checked };
 }
@@ -2726,13 +2748,18 @@ test("S11C-14 (correction D14) the application's notification types equal the da
   // reads migration (20261222050000) is now the latest, with exactly three
   // more types (consultation_joinable, consultation_flagged and
   // consultation_started); the equality is unchanged // DEV-001
+  // DEV-001 release 6 staging fixes (P3) re-pin: the time-change
+  // notifications migration (20261224030000) is now the latest, with exactly
+  // four more types (time_change_requested, time_change_accepted,
+  // time_change_not_accepted and time_change_withdrawn); the equality is
+  // unchanged // DEV-001
   assert.equal(
     latest,
-    "20261222050000_dev_001_p2_consultation_timing_reads_notifications.sql",
+    "20261224030000_dev_001_p3_time_change_notifications.sql",
   );
   assert.deepEqual([...NOTIFICATION_TYPES], types);
   assert.deepEqual([...NOTIFICATION_TYPES], checked);
-  assert.equal(NOTIFICATION_TYPES.length, 24);
+  assert.equal(NOTIFICATION_TYPES.length, 28);
   assert.deepEqual(Object.keys(EMAIL_TEMPLATES), [...NOTIFICATION_TYPES]);
   assert.deepEqual(Object.keys(NOTIFICATION_LABELS), [...NOTIFICATION_TYPES]);
   for (const type of S11_TYPES) {

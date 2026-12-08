@@ -242,7 +242,9 @@ test("P10-5. times on the client and attorney pages of PASS3 T0-3 are in the vie
     assert.ok(code.includes(label), file);
   }
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
-  assert.equal(dashboard.match(/<LocalDateBadge timestamp=/g).length, 2);
+  // DEV-001 release 6 staging fixes (P3) re-pin: and the time change row's
+  // badge of its new time (three).
+  assert.equal(dashboard.match(/<LocalDateBadge timestamp=/g).length, 3);
   assert.doesNotMatch(
     codeOf(read("src/presentation/attorney-workspace.tsx")),
     /export function DateBadge/,

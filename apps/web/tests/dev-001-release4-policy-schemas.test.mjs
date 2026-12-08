@@ -71,10 +71,11 @@ test("PS-1. every policy type the database checks before approval has a descript
   // DEV-001 release 6 staging fixes: replaced forward by 20261220110000 (the
   // scheduling branch's four optional keys), then by 20261221010000 (P4: the
   // scheduling model's keys and the reminder offsets), then by 20261222010000
-  // (P2: the five consultation timing keys).
+  // (P2: the five consultation timing keys), then by 20261224010000 (P3:
+  // the optional reschedule_minimum_response_seconds).
   assert.equal(
     latest.file,
-    "20261222010000_dev_001_p2_consultation_timing_foundation.sql",
+    "20261224010000_dev_001_p3_time_change_relation_and_slot_checks.sql",
   );
   const checked = [
     ...latest.body.matchAll(/^\s{4}when '([a-z_]+)' then/gm),

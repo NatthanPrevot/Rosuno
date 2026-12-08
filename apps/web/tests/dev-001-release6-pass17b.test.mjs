@@ -459,9 +459,11 @@ test("17B-2. no silent substitution: a start no longer offered is said on the Re
     /if \(slot !== null && !daySlots\.includes\(slot\)\) \{ const time = zonedText\(slot, "slot-plain", zone\); setSlot\(null\); setSlotNote\( `The \$\{time\} time is no longer open for \$\{length\} min\. Your length, type and date are kept — please choose another time\.`, \);/,
   );
   assert.doesNotMatch(panel, /setSlot\((?!null\)|start\))/);
+  // DEV-001 release 6 staging fixes (P3) re-pin: the read also follows the
+  // panel's time-change mode (its own route for the client's starts).
   assert.match(
     panel,
-    /\}, \[startsKey, zoneReady, attempt, attorneyId, jurisdictionId\]\);/,
+    /\}, \[ startsKey, zoneReady, attempt, attorneyId, jurisdictionId, changing, timeChange, \]\);/,
   );
 });
 

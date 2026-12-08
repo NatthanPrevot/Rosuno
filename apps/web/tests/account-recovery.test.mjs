@@ -2588,6 +2588,12 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "app/appearance/theme.css/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
+      // DEV-001 release 6 staging fixes (P3) re-pin: the client's own
+      // selectable new starts for a time change (the reschedule page's
+      // booking panel), admitted by its exact path; it knows nothing of
+      // recovery (the client time-change use case and adapter and the
+      // request logger only).
+      "app/client/consultations/[consultation]/reschedule/starts/route.ts",
       "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
     ],
   );

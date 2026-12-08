@@ -60,7 +60,6 @@ import {
   COMPLETION_LABELS,
   remainingText,
   RESCHEDULE_GATE,
-  RESCHEDULE_PLACEHOLDER,
 } from "../src/presentation/consultation-labels.ts";
 
 const read = (file) =>
@@ -181,15 +180,21 @@ test("CORR-17. a normal completion reads Completed on time; an early end shows t
   }
 });
 
-test("CORR-18. the rescheduling gate says what the reference says and decides nothing", () => {
-  assert.equal(
-    RESCHEDULE_GATE,
-    "Rescheduling keeps the same consultation with a new time. Who can reschedule or cancel, how late, and what happens to fees haven’t been decided, so nothing changes here.",
-  );
-  assert.equal(
-    RESCHEDULE_PLACEHOLDER,
-    "[Rescheduling and cancellation rules — open item #20]",
-  );
+// DEV-001 release 6 staging fixes (P3, R10) re-pin: CS 18's gate text and
+// its placeholder are superseded by the built rescheduling (the owner's
+// direction of 2026-12-07; "…haven't been decided" must not ship): the gate
+// is now only the fail-closed line while the rescheduling minimum is not
+// configured, and the placeholder is gone.
+test("CORR-18. the rescheduling gate is the fail-closed line only; the superseded gate text and placeholder are gone", async () => {
+  assert.equal(RESCHEDULE_GATE, "Rescheduling isn’t available yet.");
+  const labels = await import("../src/presentation/consultation-labels.ts");
+  assert.equal(Object.hasOwn(labels, "RESCHEDULE_PLACEHOLDER"), false);
+  for (const file of [
+    "src/presentation/consultation-labels.ts",
+    "app/client/consultations/[consultation]/forms.tsx",
+  ]) {
+    assert.doesNotMatch(read(file), /haven’t been decided|open item #20\]/, file);
+  }
 });
 
 const REQUEST = "00000000-0000-4000-8000-000000000123";
