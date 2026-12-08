@@ -1287,3 +1287,35 @@ test("TC-17. the pages: the client's consultation reads its time change (status 
     /id=\{`time-change-\$\{change\.id\}`\}/,
   );
 });
+
+test('TC-18. the calendar draws the cancelled Bookings\' times and the times Bookings were moved from (sem-cxl, sem-moved), never as booked (the day plans read only the calendar entries), with the legend "Cancelled / moved" and the "Cancelled & moved" list', () => {
+  assert.equal(labels.LEGEND_CANCELLED_MOVED, "Cancelled / moved");
+  assert.equal(labels.FILTER_CANCELLED_MOVED, "Cancelled & moved");
+  assert.equal(labels.CALENDAR_CANCELLED, "Cancelled");
+  assert.equal(labels.CALENDAR_MOVED, "Moved");
+  const week = flat(read("app/attorney/schedule/week/page.tsx"));
+  assert.match(week, /cancelled: "w-ev sem-cxl", moved: "w-ev sem-moved",/);
+  assert.match(
+    week,
+    /const grid = weekGridOf\(dates, \[\.\.\.entries, \.\.\.released\], view\.zone\);/,
+  );
+  assert.match(week, /<summary>\{FILTER_CANCELLED_MOVED\}<\/summary>/);
+  assert.match(
+    week,
+    /<i className="lg sem-cxl" aria-hidden="true"><\/i> \{LEGEND_CANCELLED_MOVED\}/,
+  );
+  // The moved times are the accepted changes' earlier times; the cancelled
+  // ones the attorney's own cancelled consultations.
+  assert.match(
+    week,
+    /change\.state === "accepted" && change\.fromStart !== null/,
+  );
+  assert.match(
+    week,
+    /entry\.state === "cancelled" && entry\.bookingStart !== null/,
+  );
+  // No day plan ever counts them.
+  for (const call of week.match(/dayPlanOf\([^)]*\)/g)) {
+    assert.doesNotMatch(call, /released/, call);
+  }
+});

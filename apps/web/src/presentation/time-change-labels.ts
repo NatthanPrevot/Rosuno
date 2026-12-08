@@ -302,6 +302,14 @@ export const KEEP_LABEL = "Keep";
 export const DECLINE_REQUEST_LABEL = "Decline request";
 export const CALENDAR_DECLINE_CONFIRM =
   "Decline? The held time is released and the client is told.";
+// The calendar's cancelled and moved times (ATT:350, 1930): drawn, never
+// counted as booked.
+export const CALENDAR_CANCELLED = "Cancelled";
+export const CALENDAR_MOVED = "Moved";
+export const LEGEND_CANCELLED_MOVED = "Cancelled / moved";
+export const FILTER_CANCELLED_MOVED = "Cancelled & moved";
+export const NO_CANCELLED_MOVED =
+  "Nothing was cancelled or moved in these days.";
 export const TAG_MOVED = "Moved";
 export const TAG_RESCHEDULED = "Rescheduled";
 export const FILTER_RESCHEDULED = "Rescheduled";

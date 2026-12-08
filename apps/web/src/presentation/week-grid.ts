@@ -40,8 +40,12 @@ export type GridEntryKind =
   | "consultation"
   | "preparation"
   | "recovery"
-  // DEV-001 release 6 staging fixes (P3): a time change's held new time.
-  | "time_change";
+  // DEV-001 release 6 staging fixes (P3): a time change's held new time, and
+  // (drawn only, never busy) a cancelled Booking's time and the time a
+  // Booking was moved from.
+  | "time_change"
+  | "cancelled"
+  | "moved";
 
 export type GridEntry = {
   readonly kind: GridEntryKind;

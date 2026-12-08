@@ -646,9 +646,27 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
     /\.tsx?$/.test(f),
   )) {
     if (/workspace-adapter\.ts/.test(read(file))) {
+      // DEV-001 release 6 staging fixes (P3, ATT:350, 1930) re-pin: the
+      // week view also draws the attorney's own cancelled Bookings' times,
+      // read through the history use case and its sources exactly once
+      // (resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES)).
+      if (file === "app/attorney/schedule/week/page.tsx") {
+        const code = codeOf(read(file));
+        assert.equal(
+          code.match(/\bATTORNEY_WORKSPACE_SOURCES\b/g).length,
+          2,
+          file,
+        );
+        assert.ok(
+          code.includes(
+            "const history = await resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES);",
+          ),
+          file,
+        );
+        continue;
+      }
       assert.ok(
-        (Object.hasOwn(all, file) || Object.hasOwn(REQUEST_PAGES, file)) &&
-          file !== "app/attorney/schedule/week/page.tsx",
+        Object.hasOwn(all, file) || Object.hasOwn(REQUEST_PAGES, file),
         file,
       );
     }

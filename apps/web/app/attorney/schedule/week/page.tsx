@@ -45,7 +45,11 @@ import {
 } from "../../../../src/application/attorney-schedule.ts";
 import { resolveScheduleWeek } from "../../../../src/application/participant-workspaces.ts";
 import { isDate } from "../../../../src/application/professional-records.ts";
-import { zoneShortName } from "../../../../src/application/zone-clock.ts";
+import {
+  zoneShortName,
+  zonedClockText,
+  zonedDateOf,
+} from "../../../../src/application/zone-clock.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
@@ -93,9 +97,16 @@ import {
 } from "../../../../src/application/time-changes.ts";
 import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
 import {
+  CALENDAR_CANCELLED,
   CALENDAR_DECLINE_CONFIRM,
+  CALENDAR_MOVED,
+  FILTER_CANCELLED_MOVED,
+  LEGEND_CANCELLED_MOVED,
+  NO_CANCELLED_MOVED,
   TAG_TIME_CHANGE_REQUESTED,
 } from "../../../../src/presentation/time-change-labels.ts";
+import { resolveAttorneyHistory } from "../../../../src/application/participant-workspaces.ts";
+import { ATTORNEY_WORKSPACE_SOURCES } from "../../../../src/infrastructure/workspaces/workspace-adapter.ts";
 import { TimeChangeDecision } from "../../requests/forms.tsx";
 
 export const metadata: Metadata = {
@@ -127,6 +138,17 @@ const GRID_COLOURS = Object.freeze({
   preparation: "w-ev sem-prep",
   recovery: "w-ev sem-rec",
   time_change: "w-ev sem-hold",
+  // DEV-001 release 6 staging fixes (P3, ATT:350, 1930): a cancelled
+  // Booking's time and the time a Booking was moved from (drawn, never
+  // busy).
+  cancelled: "w-ev sem-cxl",
+  moved: "w-ev sem-moved",
+} as const);
+
+// The grid's label of a drawn-only time.
+const RELEASED_LABELS = Object.freeze({
+  cancelled: CALENDAR_CANCELLED,
+  moved: CALENDAR_MOVED,
 } as const);
 
 // The month cell's chip for each commitment.
@@ -268,7 +290,11 @@ function GridPart({
     <div
       className={`${GRID_COLOURS[block.kind]} q-t${block.top} q-h${block.height}${block.height < 3 ? " short" : ""}`}
     >
-      <b>{ENTRY_LABELS[block.kind]}</b>
+      <b>
+        {block.kind === "cancelled" || block.kind === "moved"
+          ? RELEASED_LABELS[block.kind]
+          : ENTRY_LABELS[block.kind]}
+      </b>
       <span className="num">{range}</span>
       {block.kind === "time_change" ? (
         <span className="xs">{TAG_TIME_CHANGE_REQUESTED}</span>
@@ -455,7 +481,56 @@ export default async function AttorneyWeekPage({
   const entries = view.days.flatMap((day) => day.entries);
   const days = mode === "day" ? view.days.slice(0, 1) : view.days;
   const dates = days.map((day) => day.date);
-  const grid = weekGridOf(dates, entries, view.zone);
+  // DEV-001 release 6 staging fixes (P3, ATT:350, 1930): the cancelled
+  // Bookings' times (the attorney's own ended consultations) and the times
+  // Bookings were moved from (the accepted time changes), drawn beside the
+  // commitments and listed under "Cancelled & moved"; never counted as
+  // booked (the day plans read only the calendar entries).
+  const history = await resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES);
+  const released = [
+    ...(history.status === "ready"
+      ? history.entries.flatMap((entry) =>
+          entry.state === "cancelled" &&
+          entry.bookingStart !== null &&
+          entry.bookingEnd !== null
+            ? [
+                {
+                  kind: "cancelled" as const,
+                  id: entry.id,
+                  startsAt: entry.bookingStart,
+                  endsAt: entry.bookingEnd,
+                },
+              ]
+            : [],
+        )
+      : []),
+    ...(changesRead.status === "ready"
+      ? changesRead.changes.flatMap((change) =>
+          change.state === "accepted" &&
+          change.fromStart !== null &&
+          change.fromEnd !== null
+            ? [
+                {
+                  kind: "moved" as const,
+                  id: change.id,
+                  startsAt: change.fromStart,
+                  endsAt: change.fromEnd,
+                },
+              ]
+            : [],
+        )
+      : []),
+  ];
+  const grid = weekGridOf(dates, [...entries, ...released], view.zone);
+  const shownReleased = released
+    .filter((item) =>
+      grid.some((day) =>
+        day.blocks.some((block) =>
+          block.key.startsWith(`${item.kind}-${item.id}-`),
+        ),
+      ),
+    )
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   // The month shown (Month view), from the attorney's own calendar read
   // (never further back than the database answers).
   const month = monthOf(shownDate);
@@ -798,6 +873,35 @@ export default async function AttorneyWeekPage({
             </div>
           </>
         )}
+        {mode === "month" ? null : (
+          <details className="w-disc">
+            <summary>{FILTER_CANCELLED_MOVED}</summary>
+            {shownReleased.length === 0 ? (
+              <p className="xs subtle">{NO_CANCELLED_MOVED}</p>
+            ) : (
+              <div className="w-ag">
+                {shownReleased.map((item) => (
+                  <div className="w-agr" key={`${item.kind}-${item.id}`}>
+                    <span className="xs num muted">
+                      {`${dayTitleOf(zonedDateOf(Date.parse(item.startsAt), view.zone) ?? "")} · ${zonedClockText(item.startsAt, view.zone)}–${zonedClockText(item.endsAt, view.zone)}`}
+                    </span>
+                    <i
+                      className={
+                        item.kind === "cancelled"
+                          ? "w-tlb sem-cxl"
+                          : "w-tlb sem-moved"
+                      }
+                      aria-hidden="true"
+                    ></i>
+                    <span className="sm b ell">
+                      {RELEASED_LABELS[item.kind]}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </details>
+        )}
         <div className="w-legend" aria-label="Legend">
           <span>
             <i className="lg sem-conf" aria-hidden="true"></i>
@@ -822,6 +926,10 @@ export default async function AttorneyWeekPage({
           <span>
             <i className="lg w-lgopen" aria-hidden="true"></i>
             {ENTRY_LABELS.window}
+          </span>
+          <span>
+            <i className="lg sem-cxl" aria-hidden="true"></i>
+            {LEGEND_CANCELLED_MOVED}
           </span>
           <span className="grow"></span>
           <span className="subtle">{`Times in ${shortName(shownDate)} · ${zoneName}`}</span>
