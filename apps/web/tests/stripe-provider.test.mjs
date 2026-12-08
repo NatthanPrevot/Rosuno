@@ -52,10 +52,12 @@ import {
 import { handleStripeWebhook } from "../src/infrastructure/payments/stripe-webhook.ts";
 import * as route from "../app/api/payments/stripe/route.ts";
 
-// Synthetic test-mode credentials generated for this run only.
+// Synthetic test-mode credentials generated for this run only (hex digits
+// only, so neither can spell a placeholder word; DEV-001 release 6 staging
+// fixes, P3 limitations).
 const SECRET_KEY = `sk_test_${randomBytes(24).toString("hex")}`;
 const WEBHOOK_SETTING = "ROSUNO_STRIPE_WEBHOOK_SECRET";
-const SIGNING_KEY = `whsec_${randomBytes(24).toString("base64url").replace(/[-_]/g, "A")}`;
+const SIGNING_KEY = `whsec_${randomBytes(24).toString("hex")}`;
 const ORIGIN = "https://rosuno-l3.invalid";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

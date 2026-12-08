@@ -742,8 +742,10 @@ test("S11B-7 system health reports the recorded environment, whether this deploy
   // MVP-001 S11 correction pass (A6), by exact admission: the settings below
   // carry the payment and email webhook signing settings (synthetic values
   // generated for this run only), so the expected statuses are unchanged.
-  const signing = () =>
-    `whsec_${randomBytes(24).toString("base64url").replace(/[-_]/g, "A")}`;
+  // DEV-001 release 6 staging fixes (P3 limitations): hex digits only, so a
+  // random value can never spell a placeholder word ("tbd", "todo", "fake",
+  // ...: each needs a letter outside a-f) and read as not configured.
+  const signing = () => `whsec_${randomBytes(24).toString("hex")}`;
   const STRIPE_SIGNING = "ROSUNO_STRIPE_WEBHOOK_SECRET";
   const RESEND_SIGNING = "ROSUNO_RESEND_WEBHOOK_SECRET";
   const DAILY_SIGNING = "ROSUNO_DAILY_WEBHOOK_SECRET";
@@ -799,7 +801,8 @@ test("S11B-7 system health reports the recorded environment, whether this deploy
     ...settings,
     ROSUNO_DAILY_API_KEY: "a".repeat(32),
     ROSUNO_DAILY_DOMAIN: "rosuno-synthetic",
-    [DAILY_SIGNING]: randomBytes(24).toString("base64"),
+    // Hex digits only (a base64 value; never a placeholder word).
+    [DAILY_SIGNING]: randomBytes(24).toString("hex"),
   };
   assert.equal(providerStatuses(media).media, "configured");
   for (const value of [undefined, "!"]) {
@@ -1659,9 +1662,11 @@ test("S11B-15 (correction D2) the new policy version form offers the Regulatory 
 // D1 and D9: provider settings by environment class
 // ---------------------------------------------------------------------------
 
-// Synthetic test-mode values generated for this run only (as the S7 tests).
+// Synthetic test-mode values generated for this run only (as the S7 tests);
+// DEV-001 release 6 staging fixes (P3 limitations): hex digits only, never a
+// placeholder word.
 const WEBHOOK_SETTING = "ROSUNO_STRIPE_WEBHOOK_SECRET";
-const SIGNING_KEY = `whsec_${randomBytes(24).toString("base64url").replace(/[-_]/g, "A")}`;
+const SIGNING_KEY = `whsec_${randomBytes(24).toString("hex")}`;
 const STRIPE_ENV = (overrides = {}) => ({
   ROSUNO_ENVIRONMENT_CLASS: "development",
   ROSUNO_STRIPE_SECRET_KEY: `sk_test_${"a".repeat(24)}`,
