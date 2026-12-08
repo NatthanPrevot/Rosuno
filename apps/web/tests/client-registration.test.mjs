@@ -3535,6 +3535,11 @@ const NOTIFICATION_RECORDING_RPCS = Object.freeze({
   // details, read at send time like the address // DEV-001
   notification_refund_email:
     'await admin\n          .rpc("notification_refund_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (final retest L5): an expired Request's
+  // email details (sent to the attorney or not, payment authorized or not),
+  // read at send time the same way // DEV-001
+  notification_request_expired_email:
+    'await admin\n          .rpc("notification_request_expired_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
   // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead time
   // and consultation page, read at send time the same way // DEV-001
   notification_reminder_email:
@@ -5155,20 +5160,24 @@ function assertQuotaRpcContract(codes) {
     [...notification.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
     // DEV-001 release 6 staging fixes (P4) re-pin: and the reminder email
     // details (notification_reminder_email), the same literal form // DEV-001
+    // DEV-001 release 6 staging fixes (final retest L5) re-pin: and the
+    // expired Request's email details (notification_request_expired_email),
+    // the same literal form // DEV-001
     [
       "jobContext",
       "refundEmail",
+      "requestExpiredEmail",
       "reminderEmail",
       "recordAttempt",
       "recordEvent",
     ],
   );
-  assert.equal(notification.match(/\.rpc\(/g).length, 5);
+  assert.equal(notification.match(/\.rpc\(/g).length, 6);
   assert.equal(
     notification.match(
       /\.abortSignal\(AbortSignal\.timeout\(NOTIFICATION_CALL_DEADLINE_MS\)\)/g,
     ).length,
-    5,
+    6,
   );
   assert.match(
     provisioning,

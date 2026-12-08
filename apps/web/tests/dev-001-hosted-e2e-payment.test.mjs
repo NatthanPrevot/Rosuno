@@ -89,7 +89,10 @@ test("E2E-D9. the expiry notification's wording is true however the request expi
   const notifications = codeOf(read("src/application/notifications.ts"));
   assert.match(
     notifications,
-    /request_expired: \{\n\s+subject: "Your consultation request expired",\n\s+line: "Your consultation request expired and will not go ahead\.",/,
+    // Final retest L5: the fixed form (used only without the send-time
+    // details) is true however the request ended; the worded forms are in
+    // dev-001-release6-final-retest.test.mjs.
+    /request_expired: \{\n(?:\s+\/\/[^\n]*\n)*\s+subject: "Your consultation request didn’t go ahead",\n\s+line: "Your consultation request didn’t go ahead\.",/,
   );
   assert.doesNotMatch(notifications, /without a decision/);
 });

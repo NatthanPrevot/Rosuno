@@ -786,6 +786,24 @@ export async function createNotificationRecorder(
         return null;
       }
     },
+    // DEV-001 release 6 staging fixes (final retest L5): an expired
+    // Request's email details (notification_request_expired_email), read at
+    // send time like the address; handed only to the job handler.
+    requestExpiredEmail: async (jobId) => {
+      if (!isUuid(jobId)) {
+        return null;
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("notification_request_expired_email", { p_job_id: jobId })
+          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));
+        return error === null && Array.isArray(data)
+          ? Object.freeze(data.slice())
+          : null;
+      } catch {
+        return null;
+      }
+    },
     // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead
     // time and consultation page (notification_reminder_email), read at
     // send time; handed only to the job handler, never logged.

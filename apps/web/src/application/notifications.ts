@@ -295,10 +295,12 @@ export const EMAIL_TEMPLATES: Readonly<
     line: "Your consultation request was declined.",
   },
   request_expired: {
-    subject: "Your consultation request expired",
-    // DEV-001 (hosted E2E D9): true however the request expired (no
-    // decision in time, or a payment that was never completed).
-    line: "Your consultation request expired and will not go ahead.",
+    // DEV-001 (hosted E2E D9): true however the request ended. DEV-001
+    // release 6 staging fixes (final retest L5, owner direction): the worker
+    // words it from notification_request_expired_email (requestExpiredLineOf);
+    // this fixed form is used only when those details are not wired.
+    subject: "Your consultation request didn’t go ahead",
+    line: "Your consultation request didn’t go ahead.",
   },
   consultation_ready: {
     subject: "Your consultation is ready",
@@ -535,6 +537,53 @@ export function refundLineOf(details: RefundEmailDetails): string {
   return `A ${details.scope === "full" ? "full" : "partial"} refund of ${amount} ${details.currencyCode} for your consultation payment was confirmed.`;
 }
 
+// DEV-001 release 6 staging fixes (final retest L5, owner direction): an
+// expired Request's email details as the worker reads them at send time
+// (notification_request_expired_email): whether it ever reached the attorney
+// and whether its payment was ever authorized.
+export type RequestExpiredEmailDetails = {
+  readonly offered: boolean;
+  readonly authorized: boolean;
+};
+
+// notification_request_expired_email's one row read strictly, or null.
+export function requestExpiredEmailDetailsOf(
+  rows: readonly unknown[] | null,
+): RequestExpiredEmailDetails | null {
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const fields = readExact(rows[0], ["offered", "authorized"]);
+  const offered = fields?.get("offered");
+  const authorized = fields?.get("authorized");
+  if (typeof offered !== "boolean" || typeof authorized !== "boolean") {
+    return null;
+  }
+  return Object.freeze({ offered, authorized });
+}
+
+// The expired Request's subject and line: "expired" only for a Request that
+// waited for the attorney; one that never reached the attorney "wasn't sent"
+// (unpaid: the payment step wasn't completed in time). No payment outcome is
+// promised: the Request's page and staff review decide it.
+export function requestExpiredEmailOf(details: RequestExpiredEmailDetails): {
+  readonly subject: string;
+  readonly line: string;
+} {
+  if (details.offered) {
+    return Object.freeze({
+      subject: "Your consultation request expired",
+      line: "Your consultation request expired because the attorney didn’t respond in time, so it won’t go ahead.",
+    });
+  }
+  return Object.freeze({
+    subject: "Your consultation request wasn’t sent",
+    line: details.authorized
+      ? "Your consultation request wasn’t sent to the attorney, so it won’t go ahead. Sign in to see what happens next."
+      : "Your consultation request wasn’t sent to the attorney because the payment wasn’t completed in time.",
+  });
+}
+
 const SITE_ORIGIN = /^https?:\/\/[a-z0-9.-]{1,253}(?::[0-9]{1,5})?$/;
 
 // The one link an email carries: the recipient's notification center at the
@@ -563,8 +612,14 @@ export function emailMessageOf(
     readonly details: ReminderEmailDetails;
     readonly url: string;
   } | null = null,
+  // DEV-001 release 6 staging fixes (final retest L5): an expired Request's
+  // details (its subject and line then).
+  expired: RequestExpiredEmailDetails | null = null,
 ): EmailMessage {
-  const template = EMAIL_TEMPLATES[type];
+  const template =
+    expired !== null && type === "request_expired"
+      ? requestExpiredEmailOf(expired)
+      : EMAIL_TEMPLATES[type];
   const isRefund = refund !== null && type === "refund_confirmed";
   const isReminder = reminder !== null && type === "consultation_reminder";
   const line = isRefund
@@ -678,6 +733,12 @@ export type NotificationRecorder = {
   // (p_job_id): its rows, or null when unreadable (optional: without it a
   // reminder email carries the fixed line and the center link).
   readonly reminderEmail?: (
+    jobId: string,
+  ) => Promise<readonly unknown[] | null>;
+  // DEV-001 release 6 staging fixes (final retest L5):
+  // notification_request_expired_email(p_job_id): its rows, or null when
+  // unreadable (optional: without it the email carries the fixed line).
+  readonly requestExpiredEmail?: (
     jobId: string,
   ) => Promise<readonly unknown[] | null>;
   // notification_record_provider_event(...).
@@ -989,6 +1050,18 @@ function deliverHandler(wiring: NotificationJobWiring): JobHandler {
       }
       reminder = { details, url: `${origin}${details.consultationPath}` };
     }
+    // DEV-001 release 6 staging fixes (final retest L5): an expired
+    // Request's details, read at send time; unreadable details retry the
+    // job (never a wrongly worded email).
+    let expired: RequestExpiredEmailDetails | null = null;
+    if (context.type === "request_expired" && recorder.requestExpiredEmail) {
+      expired = requestExpiredEmailDetailsOf(
+        await recorder.requestExpiredEmail(job.jobId),
+      );
+      if (expired === null) {
+        return retry();
+      }
+    }
     let result: unknown;
     try {
       result = await provider.send(
@@ -998,6 +1071,7 @@ function deliverHandler(wiring: NotificationJobWiring): JobHandler {
           centerUrl,
           refund,
           reminder,
+          expired,
         ),
         emailIdempotencyKeyOf(context.notificationId),
       );

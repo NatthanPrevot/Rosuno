@@ -424,6 +424,13 @@ function seed() {
     booking_horizon_days: 1,
   });
   tc.J.C = corrJurisdiction("SYN_P3_CAP", { ...keys, pending_hold_cap: 2 });
+  // Q: a 15-minute start grid and a 30-day horizon (more than 1000 public
+  // starts for an attorney available all day; final retest).
+  tc.J.Q = corrJurisdiction("SYN_P3_QUARTER", {
+    ...keys,
+    start_grid_minutes: 15,
+    booking_horizon_days: 30,
+  });
   // A: capture at completion (an accepted Booking stays authorized).
   tc.J.A = corrJurisdiction(
     "SYN_P3_AUTH",
@@ -1375,6 +1382,14 @@ async function decisionChecks() {
       assert.equal(open.request_open, true);
       assert.equal(open.request_unavailable, null);
       assert.equal(open.time_change_id, null);
+      // Final retest (migration 20261225010000): with no time change the
+      // flags are false, never null (the application reads booleans).
+      assert.strictEqual(open.withdraw_open, false);
+      assert.strictEqual(open.decision_open, false);
+      const attorneyOpen = states(attorney, "aal2")[0];
+      assert.strictEqual(attorneyOpen.time_change_id, null);
+      assert.strictEqual(attorneyOpen.decision_open, false);
+      assert.strictEqual(attorneyOpen.withdraw_open, false);
       assert.equal(
         seconds(open.request_closes_at, b.slot),
         -Math.max(P, J) - F,
@@ -2702,6 +2717,163 @@ async function limitationChecks() {
         "0",
       );
       return kinds;
+    },
+  );
+  await check(
+    "P3-33 (final retest, migration 20261225010000) the public booking starts are not capped at 1000: an attorney available all day every day under a 15-minute grid and a 30-day horizon has more than 1000 public video-30 starts over 30 days; they are strictly increasing, each 30 minutes long and inside the range; the first 1000 are exactly booking_slot_starts' bound of 1000 and the rest continue after its last start; the read over a range under 1000 starts equals booking_slot_starts",
+    () => {
+      const attorney = tcAttorney(tc.J.Q);
+      B(
+        `begin;
+         update public.availability_rules set active = false where attorney_id = '${attorney.profile}' and active;
+         insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
+           select '${attorney.profile}', 'recurring', 'UTC', d, '00:00', '23:45', current_date - 7, true from generate_series(1, 7) as d;
+         commit;`,
+      );
+      const from = B(
+        `select to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');`,
+      );
+      const to = plus(from, 30 * 24 * 60);
+      const list = (sql) =>
+        B(
+          `select coalesce(string_agg(to_char(s.slot_start at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') || '/' || extract(epoch from s.slot_end - s.slot_start)::integer, ',' order by s.slot_start), '') from ${sql} as s;`,
+        )
+          .split(",")
+          .filter((x) => x !== "");
+      const all = list(
+        `public.public_attorney_booking_starts('${attorney.profile}', '${tc.J.Q}', 'synthetic_video', 30, ${lit(from)}::timestamptz, ${lit(to)}::timestamptz)`,
+      );
+      const page = list(
+        `public.booking_slot_starts('${attorney.profile}', '${tc.J.Q}', 30, ${lit(from)}::timestamptz, ${lit(to)}::timestamptz, 1000)`,
+      );
+      assert.ok(all.length > 1000, String(all.length));
+      assert.equal(page.length, 1000);
+      assert.deepEqual(all.slice(0, 1000), page);
+      const starts = all.map((x) => Date.parse(x.split("/")[0]));
+      for (let i = 1; i < starts.length; i += 1) {
+        assert.ok(starts[i] > starts[i - 1], all[i]);
+      }
+      assert.ok(all.every((x) => x.endsWith("/1800")));
+      assert.ok(starts[0] >= Date.parse(from));
+      assert.ok(starts[starts.length - 1] < Date.parse(to));
+      // A range with fewer than 1000 starts: the read is booking_slot_starts.
+      const dayTo = plus(from, 3 * 24 * 60);
+      assert.deepEqual(
+        list(
+          `public.public_attorney_booking_starts('${attorney.profile}', '${tc.J.Q}', 'synthetic_video', 30, ${lit(from)}::timestamptz, ${lit(dayTo)}::timestamptz)`,
+        ),
+        list(
+          `public.booking_slot_starts('${attorney.profile}', '${tc.J.Q}', 30, ${lit(from)}::timestamptz, ${lit(dayTo)}::timestamptz, 1000)`,
+        ),
+      );
+      return { starts: all.length, last: all[all.length - 1] };
+    },
+  );
+  await check(
+    "P3-34 (final retest L5, migration 20261225010000) the expired Request's email details: for the running delivery job of each request_expired email, notification_request_expired_email answers offered false and authorized false for an unpaid Request that never reached the attorney, and offered true and authorized true for an authorized one that expired awaiting the attorney; another job (the in-app row's, or not running) answers nothing; executable by service_role only",
+    () => {
+      const unpaid = corrRequest(tcAttorney(tc.J.T), tc.J.T, "scheduled", {
+        slot: half(30 * 60),
+      });
+      const waited = corrRequest(tcAttorney(tc.J.T), tc.J.T, "scheduled", {
+        slot: half(31 * 60),
+      });
+      corrAuthorize(waited);
+      const ids = `'${unpaid.id}', '${waited.id}'`;
+      const [expired, details, others] = rolledBack(
+        `set session_replication_role = replica;
+         update public.consultation_requests set created_at = clock_timestamp() - interval '10 minutes', response_deadline_at = clock_timestamp() - interval '1 second' where id in (${ids});
+         set session_replication_role = origin;
+         select '=' || string_agg(public.request_expire_if_due(r.id, false), ',' order by r.id = '${unpaid.id}' desc) from public.consultation_requests as r where r.id in (${ids});
+         set session_replication_role = replica;
+         update public.operational_jobs as j set state = 'running', locked_at = now(), locked_by = 'synthetic-worker', attempt_count = 1
+           from public.notifications as n where n.id = j.subject_id and n.source_event_id in (${ids}) and n.notification_type = 'request_expired' and n.channel = 'email';
+         set session_replication_role = origin;
+         select '=' || coalesce(json_object_agg(n.source_event_id, json_build_object('offered', e.offered, 'authorized', e.authorized))::text, '{}')
+           from public.operational_jobs as j join public.notifications as n on n.id = j.subject_id, public.notification_request_expired_email(j.id) as e
+           where n.source_event_id in (${ids});
+         select '=' || count(*) from public.operational_jobs as j join public.notifications as n on n.id = j.subject_id, public.notification_request_expired_email(j.id) as e
+           where n.source_event_id in (${ids}) and (n.channel <> 'email' or j.state <> 'running');`,
+      );
+      assert.equal(expired, "expired,expired");
+      assert.deepEqual(JSON.parse(details), {
+        [unpaid.id]: { offered: false, authorized: false },
+        [waited.id]: { offered: true, authorized: true },
+      });
+      assert.equal(others, "0");
+      assert.equal(
+        B(
+          `select coalesce(string_agg(r, ',' order by r), '') from unnest(array['anon','authenticated','service_role']) as r where has_function_privilege(r, 'public.notification_request_expired_email(uuid)', 'execute');`,
+        ),
+        "service_role",
+      );
+      return JSON.parse(details);
+    },
+  );
+
+  await check(
+    "P3-35 (final retest L13, migration 20261225010000) the attorney's Resolved list shows a moved Consultation at its current time: attorney_requests_resolved answers the accepted Request whose Booking a time change superseded with the new Booking's start and end (not the Hold's), and a Request never moved with its Hold's times; the caller's other rows, the order and the limit are unchanged; nothing at aal1",
+    () => {
+      const { attorney, b, old, now } = tc.moved;
+      // A second accepted Request of the same attorney, never moved.
+      const plain = tcBooking(tc.J.T, attorney, half(44 * 60));
+      const rows = (aal = "aal2") =>
+        json(
+          asAttorney(
+            attorney,
+            `select coalesce(json_agg(row_to_json(x)), '[]')::text from public.attorney_requests_resolved() as x;`,
+            { aal, commit: false },
+          ),
+        );
+      const all = rows();
+      assert.ok(all.length > 1 && all.length <= 26, String(all.length));
+      const movedRow = all.find((x) => x.request_id === b.id);
+      assert.ok(movedRow, "the moved Request is listed");
+      assert.equal(movedRow.outcome, "accepted");
+      assert.equal(
+        Date.parse(movedRow.slot_start_at),
+        Date.parse(now.starts_at),
+      );
+      assert.equal(Date.parse(movedRow.slot_end_at), Date.parse(now.ends_at));
+      assert.notEqual(
+        Date.parse(movedRow.slot_start_at),
+        Date.parse(old.starts_at),
+      );
+      const hold = B(
+        `select to_char(slot_start_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from public.slot_holds where consultation_request_id = '${b.id}';`,
+      );
+      assert.equal(Date.parse(hold), Date.parse(old.starts_at));
+      // Every other row: its latest Booking's times, else its Hold's.
+      const expected = json(
+        B(
+          `select coalesce(json_agg(json_build_object('id', r.id, 's', coalesce((select lb.starts_at from public.consultations as k join public.bookings as lb on lb.consultation_id = k.id where k.consultation_request_id = r.id order by lb.created_at desc, lb.id desc limit 1), h.slot_start_at))), '[]')::text from public.consultation_requests as r left join public.slot_holds as h on h.consultation_request_id = r.id where r.id in (${all.map((x) => `'${x.request_id}'`).join(",")});`,
+        ),
+      );
+      const byId = new Map(expected.map((x) => [x.id, x.s]));
+      let unmoved = 0;
+      for (const row of all) {
+        assert.equal(
+          row.slot_start_at === null ? null : Date.parse(row.slot_start_at),
+          byId.get(row.request_id) === null
+            ? null
+            : Date.parse(byId.get(row.request_id)),
+          row.request_id,
+        );
+        if (row.request_id !== b.id) {
+          unmoved += 1;
+        }
+      }
+      assert.ok(unmoved > 0);
+      const plainRow = all.find((x) => x.request_id === plain.id);
+      assert.ok(plainRow, "the unmoved Request is listed");
+      assert.equal(Date.parse(plainRow.slot_start_at), Date.parse(plain.slot));
+      const order = all.map((x) => Date.parse(x.created_at));
+      assert.deepEqual(
+        order,
+        [...order].sort((x, y) => y - x),
+      );
+      assert.deepEqual(rows("aal1"), []);
+      return { rows: all.length, moved: movedRow.slot_start_at };
     },
   );
 }

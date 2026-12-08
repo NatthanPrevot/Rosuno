@@ -323,7 +323,8 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
       "A consultation request is waiting for your decision",
     request_accepted: "Your consultation request was accepted",
     request_declined: "Your consultation request was declined",
-    request_expired: "Your consultation request expired",
+    // Final retest L5: true whether or not the Request reached the attorney.
+    request_expired: "Your consultation request didn’t go ahead",
     consultation_ready: "Your consultation is ready",
     message_received: "New message in your consultation",
     document_shared: "A document was shared with you",
