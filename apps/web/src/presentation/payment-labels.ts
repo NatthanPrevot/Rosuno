@@ -43,6 +43,13 @@ export const PAYMENT_STATE_LABELS: Readonly<
   charged_back: { label: "Disputed; under review", tone: "warning" },
 });
 
+// DEV-001 performance pass (display corrections): the status of an attempt
+// left open on a Request that has since ended; it can no longer be authorized.
+export const PAYMENT_NOT_COMPLETED: {
+  readonly label: string;
+  readonly tone: Tone;
+} = Object.freeze({ label: "Payment not completed", tone: "neutral" });
+
 export const PAYMENT_STEP_TEXT: Readonly<Record<PaymentStep, string>> =
   Object.freeze({
     authorization_required:

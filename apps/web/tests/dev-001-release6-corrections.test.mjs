@@ -276,7 +276,12 @@ test("CORR-5/7/8/13. the two phases, the ring from the offer instant, the attorn
   const request = read("app/client/requests/[request]/page.tsx");
   assert.match(
     request,
-    /label=\{paymentPhase \? "Complete payment by" : "Response deadline"\}/,
+    /const deadlineLabel = paymentPhase\n\s*\? "Complete payment by"\n\s*: unpaidEnded && paymentFirst\n\s*\? "Payment deadline"\n\s*: "Response deadline";/,
+  );
+  assert.match(request, /<Row label=\{deadlineLabel\}>/);
+  assert.match(
+    request,
+    /latest\.state === "pending_authorization"\n\s*\? PAYMENT_NOT_COMPLETED/,
   );
   assert.doesNotMatch(request, /They must respond by/);
   for (const file of [
