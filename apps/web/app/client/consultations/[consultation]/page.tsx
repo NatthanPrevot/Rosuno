@@ -49,7 +49,6 @@ import {
 } from "../../../../src/application/consultation-outcomes.ts";
 import {
   isReference,
-  minutesLeft,
   resolveTiming,
 } from "../../../../src/application/consultation-timing.ts";
 import { resolveClientConsultation } from "../../../../src/application/consultations.ts";
@@ -690,13 +689,15 @@ export default async function ClientConsultationPage({
       ? null
       : {
           knownProposal: timing.proposal_id,
+          knownStarted: timing.paid_start_at !== null,
           endControl:
             copy !== null && copy.canEnd && timing.fixed_end_at !== null ? (
               <ReferenceEndControl
                 role="client"
                 action={clientTimingAction}
                 consultationId={record.id}
-                minutes={minutesLeft(timing.fixed_end_at, timing.server_now)}
+                fixedEnd={timing.fixed_end_at}
+                serverNow={timing.server_now}
                 proposal={
                   timing.proposal_id === null
                     ? null
@@ -824,6 +825,7 @@ export default async function ClientConsultationPage({
             view={timeChange}
             first={first}
             attorneyZone={attorneyZone}
+            joinOpen={view.displayState !== "scheduled"}
             withdraw={
               timeChange.timeChangeId === null ? null : (
                 <WithdrawTimeChange
@@ -1107,7 +1109,11 @@ export default async function ClientConsultationPage({
             consultationId={record.id}
             joinable={record.state === "ready" || record.state === "live"}
             room={room}
-            reference={{ knownProposal: null, endControl: null }}
+            reference={{
+              knownProposal: null,
+              knownStarted: false,
+              endControl: null,
+            }}
           />
         ) : (
           <JoinPanel

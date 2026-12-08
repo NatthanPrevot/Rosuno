@@ -230,6 +230,9 @@ export function RoomCommandPanel({
   readonly room: RoomFacts;
   readonly reference?: {
     readonly knownProposal: string | null;
+    // Whether the render shows the paid time started (a start made since,
+    // by any party or the timer, asks for one fresh render; final retest).
+    readonly knownStarted: boolean;
     readonly endControl: ReactNode;
   } | null;
 }) {
@@ -285,7 +288,7 @@ export function RoomCommandPanel({
     <div id="room">
       <Stack gap="tight">
         <Message message={commandMessage(startState)} />
-        <Message message={joinMessage(state)} />
+        <Message message={joinMessage(state, "attorney")} />
         <Message message={commandMessage(endState)} />
         <Message message={messageOf(earlyEndState, END_EARLY_MESSAGES)} />
         {state.status === "granted" && inRoom ? (
@@ -300,6 +303,7 @@ export function RoomCommandPanel({
                 consultationId={consultationId}
                 tick={attorneyPresenceTickAction}
                 knownProposal={reference.knownProposal}
+                knownStarted={reference.knownStarted}
               />
             )}
             <MediaFrame ratio="landscape">

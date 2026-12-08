@@ -633,6 +633,9 @@ export const END_REASON_LABELS: Readonly<Record<EndReason, string>> =
   });
 
 export const FLAGGED_LINE = "Rosuno has flagged this consultation for review.";
+// The session ended without the client's first join: the Consultation stays
+// with Rosuno staff (the end_early session_ended message's words).
+export const STAFF_REVIEW_LINE = "Rosuno staff review what happens next.";
 export const PAYMENT_REVIEW_LINE =
   "We’ll review your payment and let you know.";
 export const REFUND_RECORDED_LINE =
@@ -828,6 +831,29 @@ const cutoffPassed = (view: TimingView, now: number) =>
   view.client_first_joined_at === null &&
   now >= view.first_join_cutoff_at;
 
+// The client's absence report (F5): from report_from_at, the button until
+// it is used, then the thanks line. Returns the note ("" while the button is
+// offered or before report_from_at).
+function absenceReportNote(
+  view: TimingView,
+  now: number,
+  a: string,
+  act: (key: StageAction["key"], label: string, primary?: boolean) => void,
+): Rich {
+  if (view.report_from_at === null || now < view.report_from_at) {
+    return EMPTY;
+  }
+  if (view.absence_reported_at !== null) {
+    return rich(
+      `Thanks — we’ve noted that ${a} hasn’t joined. If ${a} joins before `,
+      at(view.auto_start_until_at),
+      " and the full time still fits, your consultation starts automatically.",
+    );
+  }
+  act("report", "Report that they haven’t joined");
+  return EMPTY;
+}
+
 function checkCopy(
   view: TimingView,
   now: number,
@@ -855,7 +881,17 @@ function checkCopy(
     };
   }
   if (panel !== null && !isEmpty(panel.title)) {
-    return { panel };
+    // The scheduled att_late panel offers the client's absence report from
+    // report_from_at whether or not the client has joined (F5; the command
+    // does not require the client's presence).
+    const note =
+      !isAttorney &&
+      view.request_path === "scheduled" &&
+      panel.kind === "att_late" &&
+      !attorneyIn
+        ? absenceReportNote(view, now, attorneyName(names, false), act)
+        : EMPTY;
+    return isEmpty(note) ? { panel } : { panel, note };
   }
   const live = view.paid_start_at !== null && now >= view.paid_start_at;
   let preLine: Rich = EMPTY;
@@ -1016,17 +1052,7 @@ function waitingCopy(
   let note: Rich = EMPTY;
   if (!pastAuto) {
     sub = rich(`Your ${L} minutes start when ${a} joins.`);
-    if (view.report_from_at !== null && now >= view.report_from_at) {
-      if (view.absence_reported_at !== null) {
-        note = rich(
-          `Thanks — we’ve noted that ${a} hasn’t joined. If ${a} joins before `,
-          at(view.auto_start_until_at),
-          " and the full time still fits, your consultation starts automatically.",
-        );
-      } else {
-        act("report", "Report that they haven’t joined");
-      }
-    }
+    note = absenceReportNote(view, now, a, act);
   } else if (attorneyIn) {
     title = rich(
       `${A} has joined, ${lateMinutes(view, now)} min late. Start your full ${L} minutes now (ends `,
@@ -1067,12 +1093,24 @@ function endedCopy(
     ` · ${facts.usedMinutes} of ${L} minutes used.`,
   );
   const personEnd = facts.endedBy !== "scheduled";
+  // Final retest: the session is over without the client's first join (the
+  // attorney's End before it, or the fixed end); the Consultation stays live
+  // for Rosuno staff (spec 2.2, 2.5), and the attorney sees it ended.
+  const noClient =
+    isAttorney &&
+    view.session_ended_at !== null &&
+    view.client_first_joined_at === null;
   const endedLine =
-    !isAttorney || !personEnd
-      ? normalLine
-      : view.ended_by === "client"
-        ? rich("Ended by the client at ", at(facts.endedAt), ".")
-        : rich("You ended the consultation at ", at(facts.endedAt), ".");
+    noClient && !personEnd
+      ? rich(
+          `${C} didn’t join in time.`,
+          view.flagged_for_review === true ? ` ${FLAGGED_LINE}` : null,
+        )
+      : !isAttorney || !personEnd
+        ? normalLine
+        : view.ended_by === "client"
+          ? rich("Ended by the client at ", at(facts.endedAt), ".")
+          : rich("You ended the consultation at ", at(facts.endedAt), ".");
   const other = isAttorney ? C : A;
   const endedBy =
     facts.endedBy === "scheduled"
@@ -1108,12 +1146,16 @@ function endedCopy(
   }
   return {
     endedLine,
-    endChip: facts.early ? "Ended early" : "Completed on time",
+    // Nothing was completed when the client never joined (no chip at the
+    // fixed end; "Ended early" for the attorney's End before the first
+    // join).
+    endChip: facts.early ? "Ended early" : noClient ? "" : "Completed on time",
     endFacts: Object.freeze(endFacts),
     endNote:
-      facts.early && isAttorney
+      (facts.early && isAttorney
         ? "Who ended it, the reason, the time used and the time remaining are kept with this consultation for Rosuno staff."
-        : "",
+        : "") +
+      (noClient ? `${facts.early ? " " : ""}${STAFF_REVIEW_LINE}` : ""),
   };
 }
 
@@ -1150,8 +1192,9 @@ export const REFERENCE_JOIN_LABEL = "Join the consultation room";
 export const WITHDRAW_LABEL = "Withdraw";
 export const proposalReceivedLine = (name: string, minutes: number) =>
   `${name} has proposed ending the consultation now. ${minutesText(minutes)} remain.`;
+// Mid-sentence, the generic "The client" reads "the client" (final retest).
 export const proposalSentLine = (name: string) =>
-  `Waiting for ${name} to agree. The consultation continues meanwhile.`;
+  `Waiting for ${name.replace(/^The /, "the ")} to agree. The consultation continues meanwhile.`;
 
 // The other participant's name for the proposal lines.
 export function proposalPartyName(
@@ -1637,6 +1680,39 @@ const OBSERVATION_LABELS: Readonly<Record<string, string>> = Object.freeze({
   uncertain: "attorney presence uncertain",
   absent: "attorney absent",
 });
+
+// Staff's "How it ended". The outcome code early_by_agreement also records a
+// one-sided early end (spec), so a recorded unilateral end names who ended
+// it rather than an agreement; an end before the first join does not end the
+// Consultation and keeps the outcome label.
+export function staffEndedHowText(
+  outcomeLabel: string | null,
+  end: {
+    readonly endedBy: string;
+    readonly mode: string;
+    readonly reasonCode: EndReason | null;
+    readonly beforeFirstJoin: boolean;
+    readonly early: boolean;
+  } | null,
+): string | null {
+  if (
+    end === null ||
+    !end.early ||
+    end.beforeFirstJoin ||
+    end.mode !== "unilateral" ||
+    (end.endedBy !== "attorney" && end.endedBy !== "client")
+  ) {
+    return outcomeLabel;
+  }
+  const who = end.endedBy === "attorney" ? "the attorney" : "the client";
+  const reason =
+    end.reasonCode === null
+      ? ""
+      : end.reasonCode === "other"
+        ? " (reason: other)"
+        : ` (reason: ${END_REASON_LABELS[end.reasonCode].toLowerCase()})`;
+  return `Ended early by ${who}${reason}`;
+}
 
 // One timeline entry's label (the reference's staff labels, MAIN:3009-3015).
 export function timelineLabel(

@@ -281,13 +281,28 @@ export const JOIN_OUTCOME_MESSAGES: Readonly<Record<JoinOutcome, Message>> =
     },
   });
 
-export function joinMessage(state: JoinActionState): Message | null {
+// DEV-001 release 6 staging fixes (final retest): the attorney's own words
+// while the room waits for the start (the waiting stage's "You're ready.
+// Waiting for the client." and "Please stay on this page."); the client's
+// "opens once the attorney starts" is never shown to the attorney.
+export const ATTORNEY_JOIN_WAITING: Message = Object.freeze({
+  tone: "information",
+  title: "You’re ready. Waiting for the client.",
+  body: "The consultation room opens as soon as your consultation starts. Please stay on this page.",
+});
+
+export function joinMessage(
+  state: JoinActionState,
+  role: "client" | "attorney" = "client",
+): Message | null {
   switch (state.status) {
     case "idle":
     case "granted":
       return null;
     case "outcome":
-      return JOIN_OUTCOME_MESSAGES[state.outcome];
+      return role === "attorney" && state.outcome === "waiting"
+        ? ATTORNEY_JOIN_WAITING
+        : JOIN_OUTCOME_MESSAGES[state.outcome];
     case "unconfirmed":
       return {
         tone: "error",

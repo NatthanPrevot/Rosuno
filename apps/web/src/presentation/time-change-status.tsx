@@ -11,7 +11,7 @@
 import type { ReactNode } from "react";
 
 import {
-  effectiveState,
+  clientTimeChangeStatusOf,
   type TimeChangeView,
 } from "../application/time-changes.ts";
 import { ClientPill } from "./client-account.tsx";
@@ -42,6 +42,7 @@ export function ClientTimeChangeStatus({
   first,
   attorneyZone,
   withdraw,
+  joinOpen,
 }: {
   readonly view: TimeChangeView;
   // The attorney's first name, or null.
@@ -50,8 +51,11 @@ export function ClientTimeChangeStatus({
   readonly attorneyZone: string | null;
   // The withdrawal form (drawn while the server reports it open).
   readonly withdraw: ReactNode;
+  // Whether the Consultation's join window is open (it is ready): a change
+  // that did not move it is no longer said.
+  readonly joinOpen: boolean;
 }) {
-  const state = effectiveState(view, view.serverNow);
+  const state = clientTimeChangeStatusOf(view, view.serverNow, joinOpen);
   const other = first ?? "the attorney";
   const time = (at: string) => (
     <DualZoneTime
@@ -69,7 +73,7 @@ export function ClientTimeChangeStatus({
       </p>
     );
   if (
-    state === "awaiting_attorney" &&
+    state === "pending" &&
     view.from_start !== null &&
     view.to_start !== null &&
     view.respond_by !== null
@@ -140,7 +144,7 @@ export function ClientTimeChangeStatus({
       </section>
     );
   }
-  if (state === "accepted" && view.to_start !== null) {
+  if (state === "moved" && view.to_start !== null) {
     return (
       <section className="stack l-g6 rz-time-change" aria-label="Time change">
         <p className="sm b" role="status">
@@ -150,10 +154,7 @@ export function ClientTimeChangeStatus({
       </section>
     );
   }
-  if (
-    (state === "declined" || state === "lapsed") &&
-    view.from_start !== null
-  ) {
+  if (state === "not_moved" && view.from_start !== null) {
     return (
       <section className="stack l-g6 rz-time-change" aria-label="Time change">
         <p className="sm" role="status">
@@ -165,7 +166,7 @@ export function ClientTimeChangeStatus({
       </section>
     );
   }
-  if (state === "closed" && view.closedReason === "client_withdrawal") {
+  if (state === "withdrawn") {
     return (
       <section className="stack l-g6 rz-time-change" aria-label="Time change">
         <p className="sm" role="status">

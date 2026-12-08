@@ -1368,7 +1368,7 @@ test("T-16. when the timing read is unavailable, both pages say so and still off
     );
     assert.match(
       source,
-      /timingRead\.status === "unavailable" \? \([\s\S]*?joinable=\{record\.state === "ready" \|\| record\.state === "live"\}[\s\S]*?reference=\{\{ knownProposal: null, endControl: null \}\}/,
+      /timingRead\.status === "unavailable" \? \([\s\S]*?joinable=\{record\.state === "ready" \|\| record\.state === "live"\}[\s\S]*?reference=\{\{\s*knownProposal: null,\s*knownStarted: false,\s*endControl: null,?\s*\}\}/,
       page,
     );
     assert.doesNotMatch(

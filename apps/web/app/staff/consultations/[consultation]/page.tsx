@@ -54,6 +54,7 @@ import {
   PATH_LABELS,
 } from "../../../../src/presentation/consultation-labels.ts";
 import {
+  staffEndedHowText,
   STAFF_DEADLINE_LABELS,
   timelineLabel,
 } from "../../../../src/presentation/consultation-timing-labels.ts";
@@ -113,6 +114,10 @@ export default async function StaffConsultationPage({
     FINANCE_SOURCES,
     record.id,
   );
+  // DEV-001 release 6 staging fixes (P2): the reference consultation timing's
+  // timeline (staff_consultation_timing; the database decides the
+  // capability); a legacy consultation has none.
+  const timing = await resolveStaffTiming(STAFF_TIMING_SOURCES, record.id);
   // DEV-001 pass 3 (N-S1, N-S2): the window facts in the viewer's zone.
   const details: [ReactNode, ReactNode][] = [
     ["How soon", PATH_LABELS[record.path]],
@@ -146,7 +151,13 @@ export default async function StaffConsultationPage({
       "Ended",
       record.endedAt === null ? "Not ended" : <LocalTime at={record.endedAt} />,
     ],
-    ["How it ended", outcomeLabelOf(record.outcomeCode) ?? "Not decided"],
+    [
+      "How it ended",
+      staffEndedHowText(
+        outcomeLabelOf(record.outcomeCode),
+        timing.status === "reference" ? timing.timeline.end : null,
+      ) ?? "Not decided",
+    ],
   ];
   // DEV-001 release 6 staging fixes (P3, MAIN:3004; STF:620, 1366): the
   // Consultation's time changes and Booking chain
@@ -206,10 +217,6 @@ export default async function StaffConsultationPage({
       <LocalTime key="moved" at={summary.movedFrom} />,
     ]);
   }
-  // DEV-001 release 6 staging fixes (P2): the reference consultation timing's
-  // timeline (staff_consultation_timing; the database decides the
-  // capability); a legacy consultation has none.
-  const timing = await resolveStaffTiming(STAFF_TIMING_SOURCES, record.id);
   const attendance: [string, string][] = [
     ["Attorney joined", yes(record.attorneyJoined)],
     ["Client joined", yes(record.clientJoined)],
@@ -292,7 +299,8 @@ export default async function StaffConsultationPage({
                     ] as [ReactNode, ReactNode],
                 )}
               />
-              {timing.timeline.end?.early === true ? (
+              {timing.timeline.end?.early === true &&
+              record.state === "completed" ? (
                 <p className="st-note">Completed · ended early</p>
               ) : null}
               {timing.timeline.end?.reasonCode === "other" &&

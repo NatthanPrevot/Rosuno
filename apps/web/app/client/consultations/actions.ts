@@ -155,8 +155,14 @@ export async function joinReferenceConsultationAction(
 export async function clientPresenceTickAction(
   consultationId: string,
   knownProposal: string | null,
+  knownStarted: boolean,
 ): Promise<PresenceTickState> {
-  return presenceTick(CLIENT_TIMING_SOURCES, consultationId, knownProposal);
+  return presenceTick(
+    CLIENT_TIMING_SOURCES,
+    consultationId,
+    knownProposal,
+    knownStarted,
+  );
 }
 
 // DEV-001 release 6 staging fixes (P2): the client's reference-model

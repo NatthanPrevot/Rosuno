@@ -44,7 +44,6 @@ import {
 } from "../../../../src/application/consultation-outcomes.ts";
 import {
   isReference,
-  minutesLeft,
   resolveTiming,
 } from "../../../../src/application/consultation-timing.ts";
 import { resolveAttorneyConsultation } from "../../../../src/application/consultations.ts";
@@ -103,7 +102,7 @@ import {
   CANCELLED_DETAIL,
   EARNINGS_CANCELLED,
   LEDGER_CANCELLED,
-  OPEN_ITEM_PLACEHOLDER,
+  CANCELLED_PAYMENT_REVIEW_NOTE,
   RESCHEDULED_ON,
   RESPOND_BY,
   TAG_RESCHEDULED,
@@ -498,7 +497,7 @@ function PaymentCard({
       {cancelled ? (
         <p className="xs subtle">
           {`${LEDGER_CANCELLED} `}
-          <span className="ph">{OPEN_ITEM_PLACEHOLDER}</span>
+          {CANCELLED_PAYMENT_REVIEW_NOTE}
         </p>
       ) : null}
       <Cluster>
@@ -659,8 +658,7 @@ export default async function AttorneyConsultationPage({
     );
   }
   const record = view.consultation;
-  const state = ATTORNEY_STATE_LABELS[view.displayState];
-  const ended = [
+  const recordEnded = [
     "completed",
     "cancelled",
     "no_show",
@@ -717,6 +715,16 @@ export default async function AttorneyConsultationPage({
         paymentState: null,
       })
     : null;
+  // DEV-001 release 6 staging fixes (final retest): a reference session that
+  // is over without the client's first join (the attorney's End before it,
+  // or the fixed end) leaves the Consultation live for Rosuno staff (spec
+  // 2.2, 2.5); for the attorney it has ended, so the page shows the ended
+  // state and not "In progress".
+  const ended = recordEnded || (copy !== null && copy.phase === "ended");
+  const state =
+    ATTORNEY_STATE_LABELS[
+      recordEnded || !ended ? view.displayState : "completed"
+    ];
   const roomFacts = {
     title: "Consultation with your client",
     meta: roomMetaText(record.path, record.durationMinutes, record.modality),
@@ -737,13 +745,15 @@ export default async function AttorneyConsultationPage({
       ? null
       : {
           knownProposal: timing.proposal_id,
+          knownStarted: timing.paid_start_at !== null,
           endControl:
             copy !== null && copy.canEnd && timing.fixed_end_at !== null ? (
               <ReferenceEndControl
                 role="attorney"
                 action={attorneyTimingAction}
                 consultationId={record.id}
-                minutes={minutesLeft(timing.fixed_end_at, timing.server_now)}
+                fixedEnd={timing.fixed_end_at}
+                serverNow={timing.server_now}
                 proposal={
                   timing.proposal_id === null
                     ? null
@@ -1139,7 +1149,11 @@ export default async function AttorneyConsultationPage({
             startable={view.startable}
             endable={false}
             room={roomFacts}
-            reference={{ knownProposal: null, endControl: null }}
+            reference={{
+              knownProposal: null,
+              knownStarted: false,
+              endControl: null,
+            }}
           />
         ) : (
           <RoomCommandPanel

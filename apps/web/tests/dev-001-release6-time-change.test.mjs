@@ -889,7 +889,10 @@ test("TC-11. the exact copy of P3 spec section 4 (one assertion per string), wit
       labels.LEDGER_CANCELLED,
       "Cancelled — any fee outcome follows cancellation policy.",
     ],
-    [labels.OPEN_ITEM_PLACEHOLDER, "(open item #20)"],
+    [
+      labels.CANCELLED_PAYMENT_REVIEW_NOTE,
+      "Rosuno staff review the payment before any outcome is confirmed.",
+    ],
     [
       labels.CLIENT_CANCEL_CLOSES_CHANGE,
       "Your time change request will be closed too.",
@@ -1638,12 +1641,36 @@ test("TC-22. a time-change week link keeps the toggles, and every calendar link 
   );
 });
 
-test('TC-23. the earnings ledger row of a cancelled Consultation (ATT:1511, 1827; AC-3): "Per cancellation policy" and "Cancelled — any fee outcome follows cancellation policy." with the open item #20 placeholder, beside the ledger\'s own figures (nothing decided)', () => {
+test('TC-23. the earnings ledger row of a cancelled Consultation (ATT:1511, 1827; AC-3): "Per cancellation policy" and "Cancelled — any fee outcome follows cancellation policy." with the payment-review note (no internal open-item marker), beside the ledger\'s own figures (nothing decided)', () => {
   const page = flat(read("app/attorney/earnings/page.tsx"));
   assert.ok(
     page.includes(
-      '{line.consultationState === "cancelled" ? ( <span className="xs subtle aw-lnote"> <span className="tag">{EARNINGS_CANCELLED}</span>{" "} {`${LEDGER_CANCELLED} `} <span className="ph">{OPEN_ITEM_PLACEHOLDER}</span> </span> ) : null}',
+      '{line.consultationState === "cancelled" ? ( <span className="xs subtle aw-lnote"> <span className="tag">{EARNINGS_CANCELLED}</span>{" "} {`${LEDGER_CANCELLED} `} {CANCELLED_PAYMENT_REVIEW_NOTE} </span> ) : null}',
     ),
+  );
+  // L9: the internal marker never reaches an attorney screen; the cancelled
+  // note on the Consultation detail carries the same payment-review line.
+  for (const file of [
+    "app/attorney/earnings/page.tsx",
+    "app/attorney/consultations/[consultation]/page.tsx",
+    "src/presentation/time-change-labels.ts",
+  ]) {
+    const source = read(file);
+    assert.doesNotMatch(
+      source,
+      /OPEN_ITEM_PLACEHOLDER|\(open item #20\)/,
+      file,
+    );
+  }
+  assert.ok(
+    flat(read("app/attorney/consultations/[consultation]/page.tsx")).includes(
+      '{cancelled ? ( <p className="xs subtle"> {`${LEDGER_CANCELLED} `} {CANCELLED_PAYMENT_REVIEW_NOTE} </p> ) : null}',
+    ),
+  );
+  // AC-3: the note decides nothing (no amount, refund or fee).
+  assert.doesNotMatch(
+    labels.CANCELLED_PAYMENT_REVIEW_NOTE,
+    /\$|\d|refund|fee|charge/i,
   );
   assert.match(
     read("app/styles/product-attorney.css"),

@@ -1528,6 +1528,10 @@ export function BookingSettingsForm({
               </>
             ) : (
               <select
+                // Keyed on the saved value: React resets an uncontrolled form
+                // to its first defaults after the action, so without a new
+                // key the select showed the old value until a reload.
+                key={`${row.kind}:${choice.current ?? "policy"}`}
                 className="selx"
                 name={row.kind}
                 aria-label={row.title}

@@ -21,7 +21,7 @@
 // DEV-001 release 6 staging fixes (P3, ATT:1511, 1827; AC-3): a line whose
 // Consultation was cancelled says its fee outcome follows the cancellation
 // policy ("Per cancellation policy" / "Cancelled — any fee outcome follows
-// cancellation policy." and the open item #20 placeholder); the line's
+// cancellation policy." and that staff review the payment); the line's
 // figures stay exactly as the ledger records them and nothing is decided
 // here (staff review).
 
@@ -53,7 +53,7 @@ import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   EARNINGS_CANCELLED,
   LEDGER_CANCELLED,
-  OPEN_ITEM_PLACEHOLDER,
+  CANCELLED_PAYMENT_REVIEW_NOTE,
 } from "../../../src/presentation/time-change-labels.ts";
 
 export const metadata: Metadata = {
@@ -228,7 +228,7 @@ export default async function AttorneyEarningsPage() {
                     <span className="xs subtle aw-lnote">
                       <span className="tag">{EARNINGS_CANCELLED}</span>{" "}
                       {`${LEDGER_CANCELLED} `}
-                      <span className="ph">{OPEN_ITEM_PLACEHOLDER}</span>
+                      {CANCELLED_PAYMENT_REVIEW_NOTE}
                     </span>
                   ) : null}
                 </li>

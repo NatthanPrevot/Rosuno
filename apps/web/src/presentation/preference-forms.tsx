@@ -135,6 +135,10 @@ export function ZoneChooser({
       <label className="sm">
         <span className="muted">Show times in</span>{" "}
         <select
+          // Keyed on the saved zone: React resets an uncontrolled form to its
+          // first defaults after the action, so without a new key the select
+          // showed the old zone until a reload.
+          key={current ?? ""}
           name="timezone"
           defaultValue={current ?? undefined}
           aria-label="Time zone"

@@ -16,6 +16,7 @@ import { useActionState, useEffect, useState } from "react";
 
 import {
   INITIAL_TIMING_STATE,
+  remainingMinutes,
   type TimingActionState,
   type TimingCommand,
 } from "../application/consultation-timing.ts";
@@ -41,6 +42,7 @@ import {
   type StageAction,
 } from "./consultation-timing-labels.ts";
 import { AppLink } from "./app-link.tsx";
+import { useServerNow } from "./countdown.tsx";
 import { DeadlinePanel } from "./deadline-panel.tsx";
 import { Alert, Button, SubmitButton } from "./design-system.tsx";
 import { RichText } from "./rich-text.tsx";
@@ -318,19 +320,26 @@ export function TimingPanel({
 
 // The End control: the attorney's with the required reason (the reasoned
 // early end), the client's with its confirmation; and Propose ending now.
+// The minutes remaining are read on the server-anchored clock from the
+// stored fixed end, in whole minutes rounded down as the End record keeps
+// them (final retest: the dialog and the record agree). While the other
+// participant's end-by-agreement proposal is open, its answer is the one end
+// control (final retest: one "End consultation" only).
 export function ReferenceEndControl({
   role,
   action,
   consultationId,
-  minutes,
+  fixedEnd,
+  serverNow,
   proposal,
   otherName,
 }: {
   readonly role: "client" | "attorney";
   readonly action: TimingAction;
   readonly consultationId: string;
-  // Whole minutes remaining at render.
-  readonly minutes: number;
+  // The stored fixed end E and the server's clock reading at render (ms).
+  readonly fixedEnd: number;
+  readonly serverNow: number;
   // The open end-by-agreement proposal, if any.
   readonly proposal: { readonly id: string; readonly mine: boolean } | null;
   readonly otherName: string;
@@ -348,6 +357,9 @@ export function ReferenceEndControl({
     INITIAL_TIMING_STATE,
   );
   const [dialog, setDialog] = useState<"end" | "propose" | null>(null);
+  const now = useServerNow(serverNow);
+  const minutes = remainingMinutes(fixedEnd, now ?? serverNow);
+  const received = proposal !== null && !proposal.mine;
   const [reason, setReason] = useState<string>("");
   const [note, setNote] = useState("");
   const pending = ending || proposing || answering;
@@ -431,33 +443,35 @@ export function ReferenceEndControl({
           </div>
         </div>
       )}
-      <div className="row rz-cluster">
-        <Button
-          variant="primary"
-          disabled={pending}
-          onClick={() => setDialog("end")}
-        >
-          {END_CONSULTATION_LABEL}
-        </Button>
-        {proposal === null ? (
-          isAttorney ? (
-            <Button
-              variant="secondary"
-              disabled={pending}
-              onClick={() => setDialog("propose")}
-            >
-              {PROPOSE_END_LABEL}
-            </Button>
-          ) : (
-            <form action={proposeSubmit}>
-              <Hidden command="propose_end" consultationId={consultationId} />
-              <SubmitButton variant="secondary" disabled={pending}>
+      {received ? null : (
+        <div className="row rz-cluster">
+          <Button
+            variant="primary"
+            disabled={pending}
+            onClick={() => setDialog("end")}
+          >
+            {END_CONSULTATION_LABEL}
+          </Button>
+          {proposal === null ? (
+            isAttorney ? (
+              <Button
+                variant="secondary"
+                disabled={pending}
+                onClick={() => setDialog("propose")}
+              >
                 {PROPOSE_END_LABEL}
-              </SubmitButton>
-            </form>
-          )
-        ) : null}
-      </div>
+              </Button>
+            ) : (
+              <form action={proposeSubmit}>
+                <Hidden command="propose_end" consultationId={consultationId} />
+                <SubmitButton variant="secondary" disabled={pending}>
+                  {PROPOSE_END_LABEL}
+                </SubmitButton>
+              </form>
+            )
+          ) : null}
+        </div>
+      )}
       {dialog === null ? null : (
         <form
           action={(formData) => {

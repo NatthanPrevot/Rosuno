@@ -485,7 +485,9 @@ export default async function RequestPage({
         <Row label="Requested">
           <LocalTime at={record.createdAt} style="day-time" />
         </Row>
-        {record.responseDeadline === null ? null : (
+        {/* Final retest: a withdrawn Request has no deadline to meet. */}
+        {record.responseDeadline === null ||
+        decision?.endedReason === "withdrawn" ? null : (
           <Row
             label={paymentPhase ? "Complete payment by" : "Response deadline"}
           >

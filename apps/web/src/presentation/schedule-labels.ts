@@ -243,7 +243,10 @@ export function talkNowPausedText(
         ? "Paused · recovery time"
         : `Paused · recovery time until ${clock(stateUntil)}`;
     case "busy":
-      return "Paused · in a consultation";
+      // Final retest L11: the database's busy is a started Consultation or a
+      // Talk Now request still open (even unpaid) and does not say which, so
+      // the line is true of both.
+      return "Paused · busy with a consultation or a Talk Now request";
     case "away":
       return "Paused · connection lost — clients can’t see you as available";
     default:
@@ -256,7 +259,7 @@ export const TALK_NOW_STATE_LABELS: Readonly<Record<TalkNowState, string>> =
   Object.freeze({
     offline: "Offline",
     away: "Away (connection lost)",
-    busy: "Busy — in a consultation",
+    busy: "Busy — consultation or Talk Now request",
     recovery: "Recovery time",
     schedule_only: "Scheduled only — not ready for Talk Now",
     instant_off: "Talk Now off",

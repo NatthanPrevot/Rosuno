@@ -436,7 +436,7 @@ export function requestMessage(state: RequestActionState): {
       return {
         tone: "warning",
         title: "Payments are temporarily unavailable",
-        body: "Try again shortly. Nothing was sent.",
+        body: "Try again shortly. Nothing was sent, so choose your time again from the attorney’s profile.",
       };
     case "outcome-unknown":
       return {

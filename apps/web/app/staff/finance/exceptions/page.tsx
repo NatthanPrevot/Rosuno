@@ -54,6 +54,7 @@ import {
   sourceLabelOf,
 } from "../../../../src/presentation/exception-labels.ts";
 import { LocalTime } from "../../../../src/presentation/local-time.tsx";
+import { RecordedNotice } from "../../../../src/presentation/recorded-notice.tsx";
 import {
   EXCEPTION_STATUS_LINKS,
   SEVERITY_TONES,
@@ -199,6 +200,9 @@ export default async function ReconciliationExceptionsPage({
       }
       local
     >
+      {/* DEV-001 release 6 staging fixes (final retest): a resolved
+          exception leaves the open list, so the list says it was recorded. */}
+      <RecordedNotice />
       <TabLinks
         label="Exceptions by status"
         links={EXCEPTION_STATUSES.map((entry) => ({

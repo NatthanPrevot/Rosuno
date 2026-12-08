@@ -149,6 +149,9 @@ export function JoinPanel({
   readonly room: RoomFacts;
   readonly reference?: {
     readonly knownProposal: string | null;
+    // Whether the render shows the paid time started (a start made since,
+    // by any party or the timer, asks for one fresh render; final retest).
+    readonly knownStarted: boolean;
     readonly endControl: ReactNode;
   } | null;
 }) {
@@ -195,6 +198,7 @@ export function JoinPanel({
                 consultationId={consultationId}
                 tick={clientPresenceTickAction}
                 knownProposal={reference.knownProposal}
+                knownStarted={reference.knownStarted}
               />
             )}
             <MediaFrame ratio="landscape">

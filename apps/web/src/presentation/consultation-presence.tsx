@@ -20,6 +20,7 @@ export function ConsultationPresence({
   consultationId,
   tick,
   knownProposal,
+  knownStarted,
 }: {
   readonly consultationId: string;
   // The participant's tick action: "changed" when anything changed (any
@@ -27,9 +28,14 @@ export function ConsultationPresence({
   readonly tick: (
     consultationId: string,
     knownProposal: string | null,
+    knownStarted: boolean,
   ) => Promise<{ readonly status: string }>;
   // The open end-by-agreement proposal the page shows, or null.
   readonly knownProposal: string | null;
+  // Whether the page shows the paid time started (final retest: a start made
+  // by the participant's own join, the other participant or the timer asks
+  // for one fresh render, so the room's timer and End appear).
+  readonly knownStarted: boolean;
 }) {
   const busy = useRef(false);
   useEffect(() => {
@@ -40,7 +46,7 @@ export function ConsultationPresence({
       }
       busy.current = true;
       try {
-        const answer = await tick(consultationId, knownProposal);
+        const answer = await tick(consultationId, knownProposal, knownStarted);
         if (answer.status === "changed" && !stopped) {
           window.dispatchEvent(new Event(REFRESH_EVENT));
         }
@@ -65,6 +71,6 @@ export function ConsultationPresence({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [consultationId, knownProposal, tick]);
+  }, [consultationId, knownProposal, knownStarted, tick]);
   return null;
 }

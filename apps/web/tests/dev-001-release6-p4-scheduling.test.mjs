@@ -659,7 +659,9 @@ test("P4-11. the Talk Now switch says why it is paused (ATT CD-C1…C3) and the 
   );
   assert.equal(
     talkNowPausedText("busy", null, null, clock),
-    "Paused · in a consultation",
+    // DEV-001 release 6 staging fixes (final retest L11) re-pin: busy is a
+    // started Consultation or an open Talk Now request, so both are named.
+    "Paused · busy with a consultation or a Talk Now request",
   );
   assert.equal(
     talkNowPausedText("away", null, null, clock),

@@ -115,7 +115,6 @@ export async function createRequestAction(
     });
   }
   if (state.status === "created") {
-    revalidatePath("/client");
     // DEV-001 pass 3 (N-C1): one click. The new Request's payment step
     // starts at once through the same use case as the authorization form
     // (only the new Request's id; the server decides everything again) and
@@ -153,8 +152,12 @@ export async function createRequestAction(
         REQUEST_SOURCES,
         withdrawal,
       );
+      // DEV-001 release 6 staging fixes (final retest): no revalidation
+      // here. Revalidating made the action answer with the Review drawn
+      // again, which now found the (withdrawn) Request on this selection and
+      // showed "Already requested" in place of this answer. The account and
+      // Request pages are dynamic and read afresh when opened.
       if (withdrawn.status === "withdrawn" || withdrawn.status === "expired") {
-        revalidatePath(requestPathFor(state.requestId));
         return Object.freeze({ status: "payments-unavailable" });
       }
       await logRequestEvent(
@@ -166,6 +169,7 @@ export async function createRequestAction(
         },
       );
     }
+    revalidatePath("/client");
     return Object.freeze({
       ...state,
       destination: requestPathFor(state.requestId),

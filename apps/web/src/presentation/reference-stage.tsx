@@ -45,15 +45,17 @@ export function ReferenceStage({
         <h3 className="h3" id="ended-title">
           Consultation ended
         </h3>
-        <span className="rz-done-chip">
-          <span
-            className={
-              copy.endChip === "Ended early" ? "pill warning" : "pill muted"
-            }
-          >
-            {copy.endChip}
+        {copy.endChip === "" ? null : (
+          <span className="rz-done-chip">
+            <span
+              className={
+                copy.endChip === "Ended early" ? "pill warning" : "pill muted"
+              }
+            >
+              {copy.endChip}
+            </span>
           </span>
-        </span>
+        )}
         <p className="sm">
           <RichText text={copy.endedLine} />
         </p>

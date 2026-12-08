@@ -556,6 +556,14 @@ export function minutesLeft(end: number, now: number): number {
   return Math.max(Math.ceil((end - now) / 60_000), 0);
 }
 
+// Whole minutes remaining, rounded down: the rounding of the End record's
+// remaining time (remaining_seconds, whole minutes), so the End dialog's
+// "{N} minutes remain" and the recorded time remaining agree (final
+// retest).
+export function remainingMinutes(end: number, now: number): number {
+  return Math.max(Math.floor((end - now) / 60_000), 0);
+}
+
 export type EndFacts = {
   readonly early: boolean;
   readonly startedAt: number | null;
@@ -565,7 +573,8 @@ export type EndFacts = {
   readonly remainingMinutes: number | null;
   // Who ended it, from the viewer's side.
   readonly endedBy: "you" | "other" | "both" | "scheduled";
-  // The attorney's own reason, for the attorney only.
+  // The attorney's own reason (their end or an agreed end), for the attorney
+  // only.
   readonly reason: EndReason | null;
 };
 
@@ -598,13 +607,20 @@ export function endFactsOf(view: TimingView, now: number): EndFacts | null {
       view.used_seconds !== null
         ? Math.floor(view.used_seconds / 60)
         : Math.floor(Math.max(0, end - (started ?? end)) / 60_000),
+    // The recorded remaining time in whole minutes (as the End dialog
+    // rounds it; final retest).
     remainingMinutes:
       early && fixed !== null
-        ? Math.max(0, Math.round((fixed - end) / 60_000))
+        ? view.remaining_seconds !== null
+          ? Math.floor(view.remaining_seconds / 60)
+          : remainingMinutes(fixed, end)
         : null,
     endedBy,
+    // The attorney's own reason, also on an end by agreement the attorney
+    // took part in (final retest).
     reason:
-      role === "attorney" && view.ended_by === "attorney"
+      role === "attorney" &&
+      (view.ended_by === "attorney" || view.ended_by === "both")
         ? view.reason_code
         : null,
   });
@@ -1106,8 +1122,11 @@ export async function joinReferenceConsultation(
 }
 
 // The presence tick's answer to the page: "changed" asks for one fresh
-// render (a transition the server made, the end, or an end-by-agreement
-// proposal made or answered since the render the page shows).
+// render (a transition the server made, the end, an end-by-agreement
+// proposal made or answered since the render the page shows, or a paid start
+// the render does not show: final retest, a start made by the participant's
+// own join, the other participant's call or the timer, which this tick's
+// own answer does not report as changed).
 export type PresenceTickState =
   { readonly status: "changed" } | { readonly status: "unchanged" };
 
@@ -1122,9 +1141,11 @@ export async function presenceTick(
   sources: TimingSources,
   consultationId: string,
   knownProposal: string | null,
+  knownStarted: boolean,
 ): Promise<PresenceTickState> {
   if (
     typeof consultationId !== "string" ||
+    typeof knownStarted !== "boolean" ||
     (knownProposal !== null &&
       (typeof knownProposal !== "string" || !PROPOSAL_ID.test(knownProposal)))
   ) {
@@ -1143,7 +1164,9 @@ export async function presenceTick(
     return TICK_UNCHANGED;
   }
   const read = await resolveTiming(sources, consultationId);
-  return read.status === "reference" && read.view.proposal_id !== knownProposal
+  return read.status === "reference" &&
+    (read.view.proposal_id !== knownProposal ||
+      (read.view.paid_start_at !== null) !== knownStarted)
     ? TICK_CHANGED
     : TICK_UNCHANGED;
 }

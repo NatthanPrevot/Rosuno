@@ -1851,7 +1851,10 @@ test("S6-13. PS-A3: the review carries the database's message maximum, a Request
   for (const fragment of [
     "const used = messageLength(draft);",
     'const used = messageLength(shared?.draft ?? "");',
-    "disabled={pending || over > 0}",
+    // DEV-001 release 6 staging fixes (final retest M2) re-pin: also not
+    // sendable again once the Request was withdrawn (payments unavailable).
+    "disabled={pending || over > 0 || withdrawn}",
+    'const withdrawn = state.status === "payments-unavailable";',
     'if (messageMaximum === null) {\n    return <p className="sm muted">{NO_MESSAGE}</p>;\n  }',
     "{`${used} / ${messageMaximum}`}",
     "? messageOverBy(over)",

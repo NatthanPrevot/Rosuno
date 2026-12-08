@@ -248,11 +248,17 @@ export async function joinReferenceConsultationAction(
 export async function attorneyPresenceTickAction(
   consultationId: string,
   knownProposal: string | null,
+  knownStarted: boolean,
 ): Promise<
   PresenceTickState | Exclude<Awaited<ReturnType<typeof stepUpRefusal>>, null>
 > {
   return gated(() =>
-    presenceTick(ATTORNEY_TIMING_SOURCES, consultationId, knownProposal),
+    presenceTick(
+      ATTORNEY_TIMING_SOURCES,
+      consultationId,
+      knownProposal,
+      knownStarted,
+    ),
   );
 }
 

@@ -2483,6 +2483,27 @@ export async function resolveSchedulingSettings(
   }
 }
 
+// DEV-001 release 6 staging fixes (final retest): the response hours for the
+// activation checklist, as the schedule's Response hours section reads them:
+// not applicable where no selected jurisdiction applies the response-hours
+// model; confirmed once confirmed and receiving scheduled requests;
+// otherwise not confirmed; null when they can't be read.
+export function responseHoursFactOf(
+  page: SchedulingSettingsPage | null,
+): "confirmed" | "unconfirmed" | "not-applicable" | null {
+  if (page === null || page.status !== "ready") {
+    return null;
+  }
+  const applying = page.jurisdictions.filter((j) => j.selected && j.hoursApply);
+  if (applying.length === 0) {
+    return "not-applicable";
+  }
+  return page.settings.confirmedAt !== null &&
+    applying.some((j) => j.receiving === true)
+    ? "confirmed"
+    : "unconfirmed";
+}
+
 export type SettingKind = "preparation" | "recovery" | "notice";
 
 // One booking setting as the page offers it: the attorney's current choice

@@ -479,7 +479,12 @@ export const CANCELLED_DETAIL =
 export const EARNINGS_CANCELLED = "Per cancellation policy";
 export const LEDGER_CANCELLED =
   "Cancelled — any fee outcome follows cancellation policy.";
-export const OPEN_ITEM_PLACEHOLDER = "(open item #20)";
+// Final retest L9 (owner direction): user-facing wording in place of the
+// internal open-item placeholder. The fee outcome of a cancellation stays
+// with Rosuno staff's payment review (AC-3; counsel-dependent): nothing here
+// states an amount, a refund or a fee.
+export const CANCELLED_PAYMENT_REVIEW_NOTE =
+  "Rosuno staff review the payment before any outcome is confirmed.";
 // The cancellation modal's extra line while a change is pending (C3).
 export const CLIENT_CANCEL_CLOSES_CHANGE =
   "Your time change request will be closed too.";

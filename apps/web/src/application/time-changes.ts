@@ -235,6 +235,38 @@ export function canPickNewTime(
   );
 }
 
+// The client's time-change status block on the consultation page. A change
+// that did not move the Consultation (declined, lapsed, withdrawn) says so
+// only until the join window opens (the Consultation is ready): from then on
+// it is no longer the latest relevant state (final retest; P3 2.4: the cap
+// ends every change before the join window opens). A pending change and a
+// move stay shown.
+export type ClientTimeChangeStatusKind =
+  "pending" | "moved" | "not_moved" | "withdrawn" | "none";
+
+export function clientTimeChangeStatusOf(
+  view: TimeChangeView,
+  serverNow: number,
+  joinOpen: boolean,
+): ClientTimeChangeStatusKind {
+  const state = effectiveState(view, serverNow);
+  if (state === "awaiting_attorney") {
+    return "pending";
+  }
+  if (state === "accepted") {
+    return "moved";
+  }
+  if (joinOpen) {
+    return "none";
+  }
+  if (state === "declined" || state === "lapsed") {
+    return "not_moved";
+  }
+  return state === "closed" && view.closedReason === "client_withdrawal"
+    ? "withdrawn"
+    : "none";
+}
+
 // Whether a change is pending at the server's clock reading.
 export function pendingChange(
   view: TimeChangeView | null,
