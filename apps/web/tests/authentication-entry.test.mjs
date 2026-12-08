@@ -2710,7 +2710,7 @@ test("21. the request model runs the real adapter's cookie methods and the serve
   // methods are unchanged // DEV-001
   assert.match(
     adapter,
-    /const cookieStore = await cookies\(\);\n(?: {2}\/\/ .*\n){3} {2}const \{ publicReadHeaders \} =\n {4}await import\("\.\.\/discovery\/public-read-identity\.ts"\);\n {2}const headers = \{ \.\.\.\(await publicReadHeaders\(\)\) \};\n\n {2}return createServerClient\(configuration\.url, configuration\.publishableKey, \{\n {4}global: \{ headers \},\n {4}cookies: \{\n {6}getAll\(\) \{/,
+    /const cookieStore = await cookies\(\);\n(?: {2}\/\/ .*\n){3} {2}const \{ publicReadHeaders \} =\n {4}await import\("\.\.\/discovery\/public-read-identity\.ts"\);\n {2}const headers = \{ \.\.\.\(await publicReadHeaders\(\)\) \};\n {2}const fetch = await requestFetch\(\);\n\n {2}return createServerClient\(configuration\.url, configuration\.publishableKey, \{\n {4}global: fetch === undefined \? \{ headers \} : \{ headers, fetch \},\n {4}cookies: \{\n {6}getAll\(\) \{/,
   );
   // The trusted boundary the server actions use initializes a new client
   // for every read.

@@ -23,6 +23,7 @@ import {
   type AttorneyRequestSources,
   type AttorneyRequestWrites,
   type CallAnswer,
+  type WorkspaceStampAnswer,
 } from "../../application/attorney-requests.ts";
 import {
   rowsResultOf,
@@ -53,6 +54,10 @@ const UNREADABLE: CallAnswer = Object.freeze({ kind: "unreadable" });
 
 // A PostgreSQL error code (SQLSTATE): five digits or capital letters.
 const SQLSTATE = /^[0-9A-Z]{5}$/;
+const STAMP_DIGEST = /^[0-9a-f]{32}$/;
+const UNREADABLE_STAMP: WorkspaceStampAnswer = Object.freeze({
+  kind: "unreadable",
+});
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PROBLEM = /^[a-z][a-z0-9_]{1,63}$/;
 
@@ -283,6 +288,35 @@ export function createAttorneyRequestReads(
                 }),
               )
             : Promise.resolve(UNREADABLE_ROWS),
+        // DEV-001 performance pass: the attorney's workspace stamp (an
+        // opaque digest, or null for a caller who is not an attorney).
+        stamp: () =>
+          observed(
+            "attorney_workspace_stamp",
+            deadlineMs,
+            UNREADABLE_STAMP,
+            async () => {
+              const result = await client.rpc("attorney_workspace_stamp");
+              const data: unknown = result.data;
+              return result.error === null &&
+                (data === null ||
+                  (typeof data === "string" && STAMP_DIGEST.test(data)))
+                ? {
+                    answer: Object.freeze({
+                      kind: "answer",
+                      stamp: data,
+                    }) as WorkspaceStampAnswer,
+                    failure: null,
+                  }
+                : {
+                    answer: UNREADABLE_STAMP,
+                    failure: {
+                      outcome: result.error === null ? "malformed" : "error",
+                      ...failureOf(result),
+                    },
+                  };
+            },
+          ),
       },
       deadlineMs,
     );

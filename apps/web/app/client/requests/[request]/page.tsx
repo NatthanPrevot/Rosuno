@@ -127,6 +127,7 @@ import {
 import {
   AUTHORIZE_LABEL,
   CONTINUE_LABEL,
+  PAYMENT_NOT_COMPLETED,
   PAYMENT_STATE_LABELS,
   paymentStatusLines,
   PAYMENT_STATUS_NOTE,
@@ -457,6 +458,28 @@ export default async function RequestPage({
     (paymentFirst &&
       (view.displayState === "created" || view.displayState === "slot_held")) ||
     (notSent && !authorized);
+  // DEV-001 performance pass (display corrections): a Request that ended
+  // (expired, declined, withdrawn, not sent or could not proceed) with an
+  // attempt never authorized no longer waits for that authorization; its
+  // stored deadline was the payment's.
+  const requestEnded =
+    notSent ||
+    decision?.endedReason === "could_not_proceed" ||
+    view.displayState === "expired" ||
+    view.displayState === "declined" ||
+    view.displayState === "cancelled";
+  const unpaidEnded = requestEnded && !authorized;
+  const deadlineLabel = paymentPhase
+    ? "Complete payment by"
+    : unpaidEnded && paymentFirst
+      ? "Payment deadline"
+      : "Response deadline";
+  const paymentState =
+    latest !== null && unpaidEnded && latest.state === "pending_authorization"
+      ? PAYMENT_NOT_COMPLETED
+      : latest === null
+        ? null
+        : PAYMENT_STATE_LABELS[latest.state];
   const aside = (
     <aside className="panel l-p22-24" aria-labelledby="request-attorney">
       <p className="lbl-sm">Request</p>
@@ -488,9 +511,7 @@ export default async function RequestPage({
         {/* Final retest: a withdrawn Request has no deadline to meet. */}
         {record.responseDeadline === null ||
         decision?.endedReason === "withdrawn" ? null : (
-          <Row
-            label={paymentPhase ? "Complete payment by" : "Response deadline"}
-          >
+          <Row label={deadlineLabel}>
             <LocalTime at={record.responseDeadline} style="day-time" />
           </Row>
         )}
@@ -787,8 +808,12 @@ export default async function RequestPage({
             {latest === null ? null : (
               <div className="stack l-g10" aria-label="Latest payment">
                 <Row label="Status">
-                  <ClientPill tone={PAYMENT_STATE_LABELS[latest.state].tone}>
-                    {PAYMENT_STATE_LABELS[latest.state].label}
+                  <ClientPill
+                    tone={
+                      (paymentState ?? PAYMENT_STATE_LABELS[latest.state]).tone
+                    }
+                  >
+                    {(paymentState ?? PAYMENT_STATE_LABELS[latest.state]).label}
                   </ClientPill>
                 </Row>
                 <Row label="Started">

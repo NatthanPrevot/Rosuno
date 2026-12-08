@@ -421,7 +421,9 @@ export default async function AttorneyRequestsPage() {
         changes.awaiting.length
       }
     >
-      <LiveRefresh seconds={15} />
+      {/* DEV-001 performance pass: a safety net; the presence poll refreshes
+          this page as soon as the Requests awaiting the attorney change. */}
+      <LiveRefresh seconds={60} />
       <div className="w-reqgrid aw-reqgrid">
         <section className="w-box w-rlist" aria-label="Requests">
           {instant.length === 0 ? null : (

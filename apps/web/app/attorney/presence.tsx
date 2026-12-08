@@ -130,8 +130,41 @@ function busyWithOwnAction(): boolean {
   return document.querySelector("button[data-busy], form[data-busy]") !== null;
 }
 
+// DEV-001 performance pass: the attorney pages whose content follows the
+// attorney's Requests and Consultations. When the presence poll sees the set
+// of Requests awaiting the attorney change (a Request arrived or left), or
+// the workspace stamp change (a payment, an accepted booking, a consultation
+// lifecycle step or a time change), such a page asks for one fresh server
+// render at once; the dashboard's and the Requests list's own timed refresh
+// is a slow safety net, and the detail pages keep their own timers.
+const FOLLOWING_PAGES: readonly string[] = [
+  "/attorney/dashboard",
+  "/attorney/requests",
+  "/attorney/consultations",
+];
+
+function followsWorkspace(pathname: string): boolean {
+  return FOLLOWING_PAGES.some(
+    (page) => pathname === page || pathname.startsWith(`${page}/`),
+  );
+}
+
+function incomingKey(view: IncomingView): string | null {
+  return view.status === "ready"
+    ? view.entries
+        .map((entry) => entry.id)
+        .sort()
+        .join(",")
+    : null;
+}
+
 function usePresence(watching: string | null) {
   const pathname = usePathname();
+  const router = useRouter();
+  const shownOn = useRef(pathname);
+  shownOn.current = pathname;
+  const lastIncoming = useRef<string | null>(null);
+  const lastStamp = useRef<string | null>(null);
   const [incoming, setIncoming] = useState<IncomingView | null>(null);
   const [heartbeat, setHeartbeat] = useState<HeartbeatState | null>(null);
   const [listed, setListed] = useState<boolean | null>(null);
@@ -178,6 +211,26 @@ function usePresence(watching: string | null) {
       .then((answer) => {
         const view = answer.status === "ready" ? answer.incoming : answer;
         setIncoming(view);
+        // A change seen by this poll (never the first answer, never an
+        // unreadable one) asks a following page for one fresh render.
+        const key = incomingKey(view);
+        const stamp = answer.status === "ready" ? answer.stamp : null;
+        const changed =
+          (key !== null &&
+            lastIncoming.current !== null &&
+            lastIncoming.current !== key) ||
+          (stamp !== null &&
+            lastStamp.current !== null &&
+            lastStamp.current !== stamp);
+        if (key !== null) {
+          lastIncoming.current = key;
+        }
+        if (stamp !== null) {
+          lastStamp.current = stamp;
+        }
+        if (changed && followsWorkspace(shownOn.current)) {
+          router.refresh();
+        }
         if (ask.heartbeat) {
           setHeartbeat(answer.status === "ready" ? answer.heartbeat : answer);
         }

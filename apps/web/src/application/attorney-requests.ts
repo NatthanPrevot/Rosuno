@@ -210,7 +210,44 @@ export type AttorneyRequestReads = {
   // DEV-001 release 6 staging fixes (P4, 4.6):
   // attorney_counterpart_time_zone(p_request_id)
   readonly counterpartZone?: (requestId: string) => Promise<RowsResult>;
+  // DEV-001 performance pass: attorney_workspace_stamp(), an opaque digest
+  // that changes only when one of the attorney's own Requests,
+  // Consultations, Bookings, payments, time changes or rooms changes.
+  readonly stamp?: () => Promise<WorkspaceStampAnswer>;
 };
+
+export type WorkspaceStampAnswer =
+  | { readonly kind: "answer"; readonly stamp: string | null }
+  | { readonly kind: "unreadable" };
+
+const STAMP = /^[0-9a-f]{32}$/;
+
+// DEV-001 performance pass: the attorney's workspace stamp, or null when it
+// cannot be read (the listing pages then keep their timed refresh). It
+// decides nothing: a change only asks the page for a fresh server render.
+export async function resolveWorkspaceStamp(
+  sources: Pick<AttorneyRequestSources, "reads">,
+): Promise<string | null> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null || typeof reads.stamp !== "function") {
+      return null;
+    }
+    const stampOf = reads.stamp;
+    const answer = await attempt(() => stampOf());
+    if (answer === null || typeof answer !== "object") {
+      return null;
+    }
+    const stamp = (answer as { readonly stamp?: unknown }).stamp;
+    return (answer as { readonly kind?: unknown }).kind === "answer" &&
+      typeof stamp === "string" &&
+      STAMP.test(stamp)
+      ? stamp
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 // Request-scoped write port: each call is one database function run for the
 // request's own authenticated session. None takes an actor, User or profile.
