@@ -220,7 +220,7 @@
   white-space: nowrap;
 }
 .cx .cx-sep {
-  color: var(--faint);
+  color: var(--subtle);
   padding: 0 6px;
 }
 
@@ -522,7 +522,7 @@
   text-decoration: underline;
 }
 .cx .cx-chev {
-  color: var(--faint);
+  color: var(--subtle);
   transition: transform 0.18s ease;
 }
 .cx .cx-rec.open .cx-chev {
@@ -811,7 +811,7 @@
   overflow-wrap: anywhere;
 }
 .cx .cx-v.empty {
-  color: var(--faint);
+  color: var(--subtle);
 }
 .cx .cx-form {
   display: grid;

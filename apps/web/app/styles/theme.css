@@ -10,7 +10,7 @@
   --ink: #0f1013;
   --ink-2: #2b2d33;
   --muted: #585c64;
-  --subtle: #6f737b;
+  --subtle: #676b73;
   --faint: #a3a6ac;
   --line: #eae8e4;
   --line-2: #dddad4;
@@ -228,7 +228,7 @@
 .rz .btn-ink[aria-disabled="true"] {
   background: var(--paper-2);
   border-color: var(--paper-2);
-  color: var(--faint);
+  color: var(--subtle);
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -1023,7 +1023,7 @@
 }
 .rz .dopt.off .dl,
 .rz .dopt.off .dv {
-  color: var(--faint);
+  color: var(--subtle);
 }
 .rz .dopt.off .dv {
   font-family: var(--f-body);
@@ -1122,7 +1122,7 @@
   place-items: center;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--faint);
+  color: var(--subtle);
 }
 .rz .cal .d.av {
   color: var(--ink);
@@ -1194,7 +1194,7 @@
 }
 .rz .xtab .go {
   margin-left: auto;
-  color: var(--faint);
+  color: var(--subtle);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -1224,7 +1224,7 @@
 }
 .rz .sit svg {
   align-self: flex-end;
-  color: var(--faint);
+  color: var(--subtle);
   transition:
     transform 0.15s ease,
     color 0.15s ease;
@@ -2483,7 +2483,7 @@
 .rz .fmt button[aria-disabled="true"] {
   background: var(--paper);
   box-shadow: none;
-  color: var(--faint);
+  color: var(--subtle);
   cursor: not-allowed;
 }
 .rz .fmt .rdo {
@@ -3205,7 +3205,7 @@
   border-radius: 12px;
 }
 .rz .mc.out .mn {
-  color: var(--faint);
+  color: var(--subtle);
   font-weight: 500;
 }
 .rz .mc.today .mn {

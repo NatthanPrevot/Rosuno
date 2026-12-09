@@ -203,7 +203,7 @@ function NavLink({
   readonly back: boolean;
 }) {
   return href === null ? (
-    <span className="xbtn" aria-disabled="true" aria-label={label}>
+    <span className="xbtn" role="img" aria-disabled="true" aria-label={label}>
       <Chevron back={back} />
     </span>
   ) : (

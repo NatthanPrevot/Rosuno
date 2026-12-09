@@ -774,7 +774,7 @@
   height: 16px;
 }
 .W.st .st-dc.z {
-  color: var(--faint);
+  color: var(--subtle);
   font-weight: 500;
 }
 .W.st .st-stack {
@@ -1380,7 +1380,7 @@
 }
 .W.st .st-flow li + li::before {
   content: "→";
-  color: var(--faint);
+  color: var(--subtle);
 }
 .W.st .st-acts {
   display: flex;
@@ -1510,7 +1510,7 @@
   font-weight: 700;
 }
 .W.st .st-mxc.no .st-mxm {
-  color: var(--faint);
+  color: var(--subtle);
 }
 .W.st .st-mxc0 {
   font-weight: 500;
