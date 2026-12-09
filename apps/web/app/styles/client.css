@@ -1970,6 +1970,20 @@
     white-space: normal;
   }
 }
+/* Tablet (701-1100 px): the Settings sections sit above the section, as on a phone, instead of a second
+   sidebar beside it that left the section only about 130 px at 768. */
+@media (min-width: 701px) and (max-width: 1100px) {
+  .cx .cx-set {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .cx .cx-snav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}
 /* ---------- Stage D · M4 · additive only: the client account (Overview, My consultations, records) at 390 px. Nothing changes
    above 700 px. ---------- */
 @media (max-width: 700px) {

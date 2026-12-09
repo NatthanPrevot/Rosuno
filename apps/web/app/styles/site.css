@@ -493,3 +493,15 @@
   justify-content: center;
   gap: 8px;
 }
+
+/* Tablet (701-900 px): the footer's five columns (brand plus four link groups) become the brand line over two columns
+   of links, so the last column no longer runs to the screen edge. */
+@media (min-width: 701px) and (max-width: 900px) {
+  .rz footer .l-dgrid-cols4fr-2fr-2fr-2fr-2fr-g40 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 28px 24px !important;
+  }
+  .rz footer .l-dgrid-cols4fr-2fr-2fr-2fr-2fr-g40 > :first-child {
+    grid-column: 1 / -1;
+  }
+}
