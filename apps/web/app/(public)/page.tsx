@@ -45,6 +45,9 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolvePageAppearance } from "../../src/application/appearance.ts";
+import { websiteData } from "../../src/application/structured-data.ts";
+import { structuredDataContext } from "../../src/infrastructure/environment/structured-data-context.ts";
+import { StructuredData } from "../../src/presentation/structured-data.tsx";
 import { resolvePublicPhotoPaths } from "../../src/application/attorney-photo.ts";
 import {
   sectionOrderOf,
@@ -963,6 +966,9 @@ export default async function HomePage({
   // DEV-001 pass 15c: a staff member's header offers the staff workspace.
   return (
     <SitePage session={await siteSessionFor(view)} signOut={signOut}>
+      {/* DEV-001: the platform and the site, as structured data (production
+          only; nothing but the name and the address). */}
+      <StructuredData data={websiteData(structuredDataContext())} />
       {sectionOrderOf(configuration, HOME_SECTIONS).map((id) => sections[id])}
       {/* DEV-001 release 6 (pass 17b2; decision register row 37): the
           reference's closing questions, a fixed section. */}

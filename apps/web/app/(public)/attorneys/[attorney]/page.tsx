@@ -55,6 +55,9 @@ import { AppLink } from "../../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { configuredPublicOrigin } from "../../../../src/infrastructure/environment/public-origin.ts";
+import { attorneyProfileData } from "../../../../src/application/structured-data.ts";
+import { structuredDataContext } from "../../../../src/infrastructure/environment/structured-data-context.ts";
+import { StructuredData } from "../../../../src/presentation/structured-data.tsx";
 import { readProfileForLink } from "./profile-read.ts";
 import { bookmarksFor } from "../../../saved-bookmarks.tsx";
 import { siteSessionFor } from "../../../site-session.ts";
@@ -112,8 +115,24 @@ export default async function AttorneyProfilePage({
   // DEV-001 pass 15c: a staff member's header offers the staff workspace.
   const session = await siteSessionFor(shell);
   const bookmarks = await bookmarksFor(shell);
+  // DEV-001: factual structured data from the same single profile read the
+  // metadata and the screen draw from (production only).
+  const read = await readProfileForLink(attorney, query.jurisdiction);
+  const structured =
+    read.status === "ready"
+      ? attorneyProfileData(structuredDataContext(), {
+          displayName: read.profile.displayName,
+          practiceAreas: read.profile.practiceAreas,
+          headline: read.profile.headline,
+          path:
+            read.jurisdictionId === null
+              ? `/attorneys/${attorney}`
+              : `/attorneys/${attorney}?jurisdiction=${read.jurisdictionId}`,
+        })
+      : null;
   return (
     <SitePage session={session} signOut={signOut}>
+      <StructuredData data={structured} />
       <section className="wrap pg l-pt28 rz-section-end rz-profile">
         <ProfileScreen
           attorney={attorney}
