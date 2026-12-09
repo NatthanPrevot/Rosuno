@@ -24,7 +24,7 @@ const read = (path) =>
   readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const migration = readFileSync(
   new URL(
-    "../../../supabase/migrations/20261227010000_dev_001_saved_attorneys.sql",
+    "../../../supabase/migrations/20261228010000_dev_001_saved_attorneys.sql",
     import.meta.url,
   ),
   "utf8",
@@ -279,4 +279,25 @@ test("SA-5. the surfaces are wired as designed", () => {
   assert.match(page, /No saved attorneys yet/);
   assert.match(page, /Find an attorney/);
   assert.doesNotMatch(page, /Proposed feature|pending decision|demo session/i);
+});
+
+test("SA-6. every migration has its own version, and Saved attorneys keeps its own after the timing migrations", async () => {
+  const { readdirSync } = await import("node:fs");
+  const names = readdirSync(
+    new URL("../../../supabase/migrations/", import.meta.url),
+  ).filter((name) => name.endsWith(".sql"));
+  const versions = names.map((name) => name.split("_")[0]);
+  assert.ok(versions.every((version) => /^\d{14}$/.test(version)));
+  assert.equal(new Set(versions).size, versions.length);
+  // 20261227010000 to 20261227030000 belong to the consultation timing
+  // migrations (PS-A7), which are pinned by name and never renamed; Saved
+  // attorneys follows them.
+  assert.ok(
+    names.some((name) => name === "20261228010000_dev_001_saved_attorneys.sql"),
+  );
+  assert.ok(
+    !names.some(
+      (name) => name.startsWith("20261227") && name.includes("saved"),
+    ),
+  );
 });
