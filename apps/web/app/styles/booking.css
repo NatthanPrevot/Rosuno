@@ -66,6 +66,45 @@ html.rz-modal-open {
   }
 }
 
+/* A phone: the profile is the page itself, not a scrolling frame inside it. The booking panel follows the profile in
+   one column and its footer (summary and Continue) sticks to the bottom of the screen. */
+@media (max-width: 700px) {
+  .rz .rz-profile .pm2.rz-pfv-page {
+    height: auto !important;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+  /* The "Next opening" line wraps instead of running past the card. */
+  .rz .rz-profile .pm2-head .stack > * {
+    max-width: 100%;
+  }
+  .rz .rz-profile .pm2-head .stack .slot,
+  .rz .rz-profile .pm2-head .stack .pill {
+    white-space: normal;
+    height: auto;
+    min-height: 26px;
+    text-align: left;
+  }
+  .rz .rz-profile .pm2-l,
+  .rz .rz-profile .pm2-rb {
+    overflow: visible;
+    flex: none;
+  }
+  .rz .rz-profile .pm2-r {
+    flex: none;
+    min-height: auto;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .rz .rz-profile .pm2-rf {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+  }
+}
+
 /* ---------- the booking panel (Profile.dc.html 84-190) ---------- */
 
 .rz .rz-bp-note {
