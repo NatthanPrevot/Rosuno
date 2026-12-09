@@ -64,6 +64,7 @@ import {
   CLIENT_OUTCOME_SOURCES,
   CLIENT_REVIEW_SOURCES,
 } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
+import { AddToCalendar } from "../../../../src/presentation/add-to-calendar.tsx";
 import { CLIENT_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { CLIENT_TIMING_SOURCES } from "../../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
@@ -1215,6 +1216,25 @@ export default async function ClientConsultationPage({
             </Fact>
           )}
         </dl>
+        {record.bookingStart === null ||
+        record.bookingEnd === null ||
+        ended ||
+        record.state === "live" ? null : (
+          <div className="l-mt12">
+            <AddToCalendar
+              id={record.id}
+              start={record.bookingStart}
+              end={record.bookingEnd}
+              title={
+                attorneyName === null
+                  ? "Rosuno consultation"
+                  : `Rosuno consultation with ${attorneyName}`
+              }
+              description="Join from your Rosuno consultation page a few minutes before the start."
+              path={`/client/consultations/${record.id}`}
+            />
+          </div>
+        )}
         <h3 className="cx-dl l-mt16">Attendance recorded</h3>
         <dl className="cux-more l-mt10">
           <Fact term="You joined">

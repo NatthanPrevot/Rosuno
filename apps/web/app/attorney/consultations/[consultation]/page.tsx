@@ -49,6 +49,7 @@ import {
 import { resolveAttorneyConsultation } from "../../../../src/application/consultations.ts";
 import { resolveAttorneyConsultationPayment } from "../../../../src/application/client-payments.ts";
 import { ATTORNEY_COMMUNICATION_SOURCES } from "../../../../src/infrastructure/communications/communication-adapter.ts";
+import { AddToCalendar } from "../../../../src/presentation/add-to-calendar.tsx";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { ATTORNEY_TIMING_SOURCES } from "../../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
@@ -1027,6 +1028,21 @@ export default async function AttorneyConsultationPage({
             consultationId={record.id}
             clientZone={clientZone}
           />
+        )}
+        {record.bookingStart === null ||
+        record.bookingEnd === null ||
+        ended ||
+        record.state === "live" ? null : (
+          <div className="l-mt12">
+            <AddToCalendar
+              id={record.id}
+              start={record.bookingStart}
+              end={record.bookingEnd}
+              title="Rosuno consultation"
+              description="Open your Rosuno consultation page a few minutes before the start."
+              path={`/attorney/consultations/${record.id}`}
+            />
+          </div>
         )}
         <Facts
           items={[

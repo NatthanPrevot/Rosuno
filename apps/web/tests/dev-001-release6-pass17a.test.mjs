@@ -90,6 +90,9 @@ const PLAIN_ANCHORS = Object.freeze({
   "src/presentation/attorney-profile.tsx": 1,
   // A same-origin image route opened in a new window.
   "src/presentation/document-tile.tsx": 1,
+  // DEV-001 (Add to Calendar): the Google Calendar link, another origin
+  // opened in a new window.
+  "src/presentation/add-to-calendar.tsx": 1,
   // The account was confirmed in another tab: a full navigation on purpose.
   "src/presentation/registration-feedback.tsx": 1,
   // The link itself: its plain-anchor branch and its no-script continue.
