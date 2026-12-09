@@ -54,6 +54,7 @@ import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/i
 import { AppLink } from "../../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
+import { configuredPublicOrigin } from "../../../../src/infrastructure/environment/public-origin.ts";
 import { readProfileForLink } from "./profile-read.ts";
 import { bookmarksFor } from "../../../saved-bookmarks.tsx";
 import { siteSessionFor } from "../../../site-session.ts";
@@ -84,7 +85,17 @@ export async function generateMetadata({
   const title = area === null ? displayName : `${displayName} · ${area}`;
   const description =
     headline ?? `Book a video or audio consultation with ${displayName}.`;
-  return { title, description, openGraph: { title, description } };
+  const canonical =
+    view.jurisdictionId === null
+      ? `/attorneys/${attorney}`
+      : `/attorneys/${attorney}?jurisdiction=${view.jurisdictionId}`;
+  return {
+    metadataBase: configuredPublicOrigin() ?? undefined,
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: { title, description, url: canonical, type: "profile" },
+  };
 }
 
 export default async function AttorneyProfilePage({

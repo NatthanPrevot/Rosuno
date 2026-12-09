@@ -239,6 +239,7 @@ export function AttorneyProfile({
   frame = booking === null ? "preview" : "page",
   portrait = null,
   bookmark = null,
+  share = null,
 }: {
   readonly content: AttorneyProfileContent;
   // The caller's own title element (the page's h1, or the preview's).
@@ -255,6 +256,8 @@ export function AttorneyProfile({
   // DEV-001 (Saved attorneys): the Save control for a client (or a sign-in
   // link for a visitor), beside the reviews' rating; none in the preview.
   readonly bookmark?: ReactNode;
+  // DEV-001 (shareable profiles): the Share control; none in the preview.
+  readonly share?: ReactNode;
 }) {
   const preview = booking === null;
   const name = content.name;
@@ -329,7 +332,8 @@ export function AttorneyProfile({
                 {content.headline}
               </p>
             )}
-            {reviews === null && (preview || bookmark === null) ? null : (
+            {reviews === null &&
+            (preview || (bookmark === null && share === null)) ? null : (
               <div className="row l-g14-mt12-fwrwrap">
                 {reviews === null ? null : (
                   <a
@@ -353,6 +357,7 @@ export function AttorneyProfile({
                   </a>
                 )}
                 {preview ? null : bookmark}
+                {preview ? null : share}
               </div>
             )}
           </div>

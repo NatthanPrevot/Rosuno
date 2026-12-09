@@ -32,6 +32,7 @@ import {
   profileSelectionOf,
   selectionFields,
 } from "../../../../src/application/discovery.ts";
+import { ShareProfile } from "../../../../src/presentation/share-profile.tsx";
 import { readProfileForLink } from "./profile-read.ts";
 import { resolvePublicReviews } from "../../../../src/application/reviews.ts";
 import { slotInstantOf } from "../../../../src/application/sign-in-continuation.ts";
@@ -233,6 +234,19 @@ export async function ProfileScreen({
         frame={frame}
         titleId={frame === "modal" ? "profile-dialog-title" : "profile-title"}
         title={title(name)}
+        share={
+          jurisdictionId === null ? null : (
+            <ShareProfile
+              path={`/attorneys/${attorney}?jurisdiction=${jurisdictionId}`}
+              name={name}
+              text={
+                profile.practiceAreas[0] === undefined
+                  ? `${name} on Rosuno`
+                  : `${name}, ${profile.practiceAreas[0]} attorney on Rosuno`
+              }
+            />
+          )
+        }
         bookmark={
           bookmark === undefined || jurisdictionId === null
             ? null

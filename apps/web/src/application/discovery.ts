@@ -2385,3 +2385,59 @@ export async function resolveIntakeReferrals(
 }
 
 export { selectionPath };
+
+// ---------------------------------------------------------------------------
+// DEV-001: the listed attorneys' public profile paths (the sitemap)
+// ---------------------------------------------------------------------------
+
+export const SITEMAP_MAX_PAGES = 5;
+export const SITEMAP_MAX_PATHS = 1000;
+
+// Every listed attorney's public profile path, one per attorney and
+// jurisdiction, in directory order, read through the same public directory
+// reads the page uses (so exactly the attorneys the directory lists, no
+// more). At most five pages of each jurisdiction and 1000 paths are read; a
+// read that cannot be completed ends the list there, never invents a path.
+export async function resolveListedProfilePaths(
+  sources: Pick<DiscoverySources, "reads">,
+): Promise<readonly string[]> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return Object.freeze([]);
+    }
+    const catalog = await filtersOf(reads);
+    if (catalog === null) {
+      return Object.freeze([]);
+    }
+    const paths: string[] = [];
+    for (const jurisdiction of catalog.jurisdictions) {
+      for (let page = 1; page <= SITEMAP_MAX_PAGES; page += 1) {
+        const read = await directoryPage(reads, {
+          jurisdictionId: jurisdiction.id,
+          practiceAreaId: null,
+          availability: "any",
+          page,
+          refinements: NO_REFINEMENTS,
+        });
+        if (read === null) {
+          break;
+        }
+        for (const entry of read.entries) {
+          paths.push(
+            `/attorneys/${entry.attorneyId}?jurisdiction=${jurisdiction.id}`,
+          );
+        }
+        if (read.entries.length < DIRECTORY_PAGE_SIZE) {
+          break;
+        }
+      }
+      if (paths.length >= SITEMAP_MAX_PATHS) {
+        break;
+      }
+    }
+    return Object.freeze(paths.slice(0, SITEMAP_MAX_PATHS));
+  } catch {
+    return Object.freeze([]);
+  }
+}
