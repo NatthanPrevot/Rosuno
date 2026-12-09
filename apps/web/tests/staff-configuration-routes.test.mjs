@@ -145,6 +145,7 @@ const CONFIGURATION_FILES = [
   "app/staff/policies/parameter-editor.tsx",
   "app/staff/policies/platform-defaults-panel.tsx",
   "app/staff/policies/policy-parts.tsx",
+  "app/staff/policies/setting-row.tsx",
 ];
 
 // MVP-001 S11: the completion workspaces' staff files.

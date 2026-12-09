@@ -945,6 +945,7 @@ const MVP001_STAFF_APP = [
   "app/staff/policies/parameter-editor.tsx",
   "app/staff/policies/platform-defaults-panel.tsx",
   "app/staff/policies/policy-parts.tsx",
+  "app/staff/policies/setting-row.tsx",
   // MVP-001 S11: the shared review item list (a server module) and its
   // controls (a client module), and the review moderation page, its forms and
   // its server action module.
