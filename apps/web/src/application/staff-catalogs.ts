@@ -638,6 +638,9 @@ export type ManagedPolicy = {
   readonly developmentOnly: boolean | null;
   readonly effectiveFrom: string | null;
   readonly parameters: unknown;
+  // True when the selected version is the platform default (the version for all jurisdictions) and not the
+  // jurisdiction's own override.
+  readonly inherited: boolean;
 };
 
 export type ManagedArea = {
@@ -678,7 +681,19 @@ export type JurisdictionManagement = {
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-function readPolicy(value: unknown): ManagedPolicy | null {
+function readPolicy(raw: unknown): ManagedPolicy | null {
+  // DEV-001 platform defaults: `inherited` (the selected version is the one for all jurisdictions) is optional, so a
+  // document without it reads as not inherited.
+  let value: unknown = raw;
+  let inherited: unknown = false;
+  if (isPlain(raw) && "inherited" in raw) {
+    const { inherited: flag, ...rest } = raw;
+    inherited = flag;
+    value = rest;
+  }
+  if (typeof inherited !== "boolean") {
+    return null;
+  }
   const f = readExact(value, [
     "type_code",
     "scope",
@@ -705,6 +720,7 @@ function readPolicy(value: unknown): ManagedPolicy | null {
     developmentOnly: f.get("development_only"),
     effectiveFrom: f.get("effective_from"),
     parameters: f.get("parameters"),
+    inherited,
   };
   if (
     !isOneOf(MANAGED_POLICY_TYPES, policy.typeCode) ||

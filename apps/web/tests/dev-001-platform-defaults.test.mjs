@@ -1,0 +1,39 @@
+// DEV-001 platform operational defaults: the selector's inheritance rule, as committed (structural; the behavior was
+// proved on a disposable database: override wins, inheritance, no fallback for other types, conflict not resolved).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const sql = readFileSync(
+  new URL(
+    "../../../supabase/migrations/20261230010000_dev_001_platform_operational_defaults.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
+
+test("PD-1. only the scheduling family inherits, and only for a call that names a jurisdiction", () => {
+  assert.match(
+    sql,
+    /exit when v_count > 0\s+or not \(p_policy_type_code = 'scheduling' and p_jurisdiction_id is not null\)/,
+  );
+  assert.equal((sql.match(/p_policy_type_code = '/g) ?? []).length, 1);
+});
+
+test("PD-2. the fallback scope is jurisdiction and regulatory mode null, with the same predicates", () => {
+  assert.match(sql, /case when v_try = 1 then p_jurisdiction_id end/);
+  assert.match(sql, /case when v_try = 1 then p_regulatory_mode_id end/);
+  assert.match(
+    sql,
+    /v\.development_only\s+and v\.status = 'draft'\s+and v_class in \('development', 'staging'\)/,
+  );
+});
+
+test("PD-3. a conflict is never resolved silently, no row is inserted and no privilege changes", () => {
+  assert.match(sql, /'policy_conflict'/);
+  assert.doesNotMatch(sql, /\binsert into\b|\bgrant\b|\brevoke\b/i);
+});
+
+test("PD-4. the management read answers inherited without changing its other keys", () => {
+  assert.match(sql, /'inherited', coalesce\(v_inherited, false\)/);
+});

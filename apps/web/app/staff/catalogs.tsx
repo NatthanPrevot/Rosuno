@@ -309,6 +309,15 @@ function PolicyItem({
           permission.
         </p>
       ) : null}
+      {policy.typeCode === "scheduling" &&
+      policy.scope === "jurisdiction" &&
+      policy.outcome === "selected" &&
+      !policy.inherited ? (
+        <p className="st-itemd">
+          This jurisdiction overrides the platform default. End this version in
+          Approvals to inherit the platform default again.
+        </p>
+      ) : null}
       {management.capabilities.policies ? (
         <p className="st-itemd">
           <AppLink className="st-link" href={href}>

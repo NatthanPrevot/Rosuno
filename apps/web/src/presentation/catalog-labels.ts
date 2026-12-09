@@ -81,6 +81,11 @@ export function policyOutcomeLabel(policy: ManagedPolicy): Label {
 export function policyOutcomeNote(policy: ManagedPolicy): string {
   switch (policy.outcome) {
     case "selected":
+      if (policy.inherited) {
+        return policy.developmentOnly === true
+          ? "Inherited from the platform default (a development test version: a test value for this development or staging database, never applied in production)."
+          : "Inherited from the platform default.";
+      }
       return policy.developmentOnly === true
         ? "Only a development test version applies here. It is a test value for this development or staging database, not a regulatory requirement, and it never applies in production."
         : "An approved version applies.";
