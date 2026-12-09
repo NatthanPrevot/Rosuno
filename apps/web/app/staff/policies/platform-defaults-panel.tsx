@@ -97,7 +97,11 @@ export function PlatformDefaultsPanel({ view }: { readonly view: Ready }) {
           role="status"
         >
           Each jurisdiction needs its own complete scheduling version until a
-          platform-wide one is in effect.
+          platform-wide one is in effect. Add one once, and every jurisdiction
+          follows it.{" "}
+          <AppLink href="/staff/policies?type=scheduling&scope=global">
+            Add the platform default
+          </AppLink>
         </Alert>
       ) : (
         <p className="st-emd">
