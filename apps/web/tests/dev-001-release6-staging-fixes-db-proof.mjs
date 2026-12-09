@@ -139,7 +139,7 @@ const OWN_SEQUENCE = 123;
 const OWN_DECISIONS = Object.freeze(["DEC-20261205-REFERENCE-CATALOGS"]);
 // H1: the batched staff scope reads.
 const A7_GATE =
-  "20261227020000_dev_001_ps_a7_timing_configuration_step2_gate.sql";
+  "20261227030000_dev_001_ps_a7_timing_configuration_step2_gate.sql";
 const BATCHED = "20261220020000_dev_001_staff_batched_scope_reads.sql";
 const BATCHED_SHA256 =
   "bd535e99c9f36bfd298f7597f8a10bb7889ed8a93b1bbbbbcd2a3e578f714a3c";

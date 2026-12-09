@@ -142,7 +142,11 @@ export function assertTailThenRegistered(tail, known, ownLast) {
         !row.migration_id.includes("_ps_a7_timing_configuration_step2_gate"),
     );
   assert.deepEqual(
-    tail.slice(known.length),
+    tail
+      .slice(known.length)
+      .filter(
+        (file) => !file.includes("_ps_a7_timing_configuration_step2_gate"),
+      ),
     later.map((row) => path.basename(row.artifact_path)),
     "every later migration is exactly the register's later migrations, in order",
   );

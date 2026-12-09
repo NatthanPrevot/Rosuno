@@ -2623,6 +2623,15 @@ async function p2A7Checks() {
         select '=' || extract(epoch from greatest(pt.captured_at, (select s from p2_s) + interval '30 seconds') - (select s from p2_s))::float8 from public.payment_transactions as pt where pt.consultation_request_id = '${t.id}';
         ${p2Advance(t.consultation, 31)}
         ${p2Facts(t.consultation)}`);
+      assert.equal(
+        p2Run(
+          p2AsClient(
+            t.client,
+            `select '=' || client_cutoff_seconds from public.consultation_timing_view('${t.consultation}');`,
+          ),
+        )[0],
+        "500",
+      );
       assert.equal(before.verification, 300);
       assert.equal(facts.grace - facts.joinable, 90);
       assert.equal(facts.arrival - facts.joinable, 400);
