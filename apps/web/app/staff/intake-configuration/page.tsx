@@ -121,15 +121,27 @@ export default async function IntakeConfigurationPage({
             ? "No version is published yet: every question, wording and limit is entered here. Publishing makes it the first version."
             : "The builder starts from the version in force. Publishing makes the new version current; clients keep their saved answers and review them under it."}
         </p>
-        <IntakeBuilder
-          key={view.currentVersionKey ?? "none"}
-          currentVersionKey={view.currentVersionKey}
-          currentDefinition={view.currentDefinition}
-          publishedKinds={view.publishedKinds}
-          listedKeys={view.listedKeys}
-          previewAreas={view.previewAreas}
-          previewJurisdictions={view.previewJurisdictions}
-        />
+        <details
+          className="st-tech st-act-details"
+          open={view.currentVersionKey === null}
+        >
+          <summary>
+            {view.currentVersionKey === null
+              ? "Build the first version"
+              : "Open the builder"}
+          </summary>
+          <div className="st-tech-body">
+            <IntakeBuilder
+              key={view.currentVersionKey ?? "none"}
+              currentVersionKey={view.currentVersionKey}
+              currentDefinition={view.currentDefinition}
+              publishedKinds={view.publishedKinds}
+              listedKeys={view.listedKeys}
+              previewAreas={view.previewAreas}
+              previewJurisdictions={view.previewJurisdictions}
+            />
+          </div>
+        </details>
       </Panel>
       <ListBox label="Published versions, newest first" columns={COLUMNS}>
         {view.versions.length === 0 && view.pager.page === 1 ? (

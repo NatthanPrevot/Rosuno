@@ -1120,9 +1120,9 @@ export function RecordPanel({
             )}
           </div>
         )}
-        <h1 className="st-dt" id={titleId}>
+        <h2 className="st-dt" id={titleId}>
           {title}
-        </h1>
+        </h2>
         {sub === undefined ? null : <p className="st-dsub">{sub}</p>}
         {children}
       </section>

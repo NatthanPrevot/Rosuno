@@ -421,6 +421,40 @@ function ReferenceSummary({
   );
 }
 
+// What is left before this jurisdiction can launch, in one short list with the place to do each thing.
+function NextSteps({
+  steps,
+}: {
+  readonly steps: readonly {
+    readonly text: string;
+    readonly href: string;
+    readonly link: string;
+  }[];
+}) {
+  if (steps.length === 0) {
+    return (
+      <Alert tone="success" title="Nothing left to set up" role="status">
+        Every core policy is decided, every required launch gate has passed and
+        an attorney is approved. Launching still needs a launch authorization.
+      </Alert>
+    );
+  }
+  return (
+    <Alert tone="information" title="What is left to do here" role="status">
+      <ul className="st-nextsteps">
+        {steps.map((step) => (
+          <li key={step.text}>
+            {step.text}{" "}
+            <AppLink className="st-link" href={step.href}>
+              {step.link}
+            </AppLink>
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
 export function JurisdictionManagementPage({
   management,
   references,
@@ -526,6 +560,40 @@ export function JurisdictionManagementPage({
               note={overview.listed ? "Listed in the directory" : undefined}
             />
           </Metrics>
+        )}
+        {overview === null ? null : (
+          <NextSteps
+            steps={[
+              ...core
+                .filter(({ policy }) => policy?.outcome !== "selected")
+                .map(({ type, policy }) => ({
+                  text: `Decide ${POLICY_TYPE_WORDS[type].toLowerCase()}: no approved version applies yet.`,
+                  href:
+                    policy?.scope === "platform"
+                      ? `/staff/policies?type=${type}&scope=${GLOBAL_SCOPE}`
+                      : `/staff/policies?type=${type}&scope=${j.id}`,
+                  link: "Open in Approvals",
+                })),
+              ...(overview.requiredGates > overview.passedGates
+                ? [
+                    {
+                      text: `${overview.requiredGates - overview.passedGates} required launch ${overview.requiredGates - overview.passedGates === 1 ? "gate has" : "gates have"} not passed.`,
+                      href: `/staff/launch/${j.id}`,
+                      link: "Launch gates",
+                    },
+                  ]
+                : []),
+              ...(overview.approvedAttorneys === 0
+                ? [
+                    {
+                      text: "No attorney is approved here yet, so nothing can be offered.",
+                      href: "/staff/verification",
+                      link: "Verification",
+                    },
+                  ]
+                : []),
+            ]}
+          />
         )}
         {testPolicies.length === 0 ? null : (
           <Alert tone="warning" title={DEVELOPMENT_TEST_POLICIES} role="status">
