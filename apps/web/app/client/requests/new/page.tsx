@@ -722,27 +722,13 @@ export default async function RequestReviewPage({
   // response window; the quote's validity is a ceiling set above every
   // path's deadlines, so the price is shown held for the shorter, true
   // duration (never longer than the quote's validity).
-  // A scheduled request is likewise held no longer than its payment window
-  // plus the attorney's response window, and never past the latest instant
-  // the attorney can still answer (the start less the pre-slot interval).
-  const heldSeconds = (validity: number): number => {
-    if (reservation === null || responseWindow === null) {
-      return validity;
-    }
-    const bound = Math.min(validity, reservation + responseWindow);
-    if (view.path === "instant") {
-      return bound;
-    }
-    return respondByLatest === null
-      ? bound
-      : Math.min(
-          bound,
-          Math.max(
-            60,
-            Math.floor((Date.parse(respondByLatest) - Date.now()) / 1000),
-          ),
-        );
-  };
+  // A scheduled request is held for the same two windows (never longer than
+  // the quote's validity); only the clock could shorten it further, and a page
+  // never reads the clock (the server decides every time).
+  const heldSeconds = (validity: number): number =>
+    reservation !== null && responseWindow !== null
+      ? Math.min(validity, reservation + responseWindow)
+      : validity;
   const payWithin =
     reservation === null
       ? null

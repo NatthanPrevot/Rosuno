@@ -41,14 +41,14 @@ test("PD-4. the management read answers inherited without changing its other key
   assert.match(sql, /'inherited', coalesce\(v_inherited, false\)/);
 });
 
-test("PD-5. a Talk Now price is shown held no longer than its payment plus response windows", () => {
+test("PD-5. a request price is shown held no longer than its payment plus response windows", () => {
   const page = readFileSync(
     new URL("../app/client/requests/new/page.tsx", import.meta.url),
     "utf8",
   );
   assert.match(
     page,
-    /view\.path === "instant" && reservation !== null && responseWindow !== null\s+\? Math\.min\(validity, reservation \+ responseWindow\)/,
+    /reservation !== null && responseWindow !== null\s+\? Math\.min\(validity, reservation \+ responseWindow\)/,
   );
   assert.match(page, /heldSeconds\(quote\.validitySeconds\)/);
 });
