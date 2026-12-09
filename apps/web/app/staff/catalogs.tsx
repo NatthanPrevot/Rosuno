@@ -514,6 +514,7 @@ export function JurisdictionManagementPage({
         }}
         reference={j.code}
         back={{ href: "/staff/jurisdictions", label: "All jurisdictions" }}
+        headingLevel={2}
       >
         {/* DEV-001 release 6 staging fixes: a recorded lifecycle, service
             area, launch gate, evaluation or authorization change says so
