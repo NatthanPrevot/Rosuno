@@ -207,7 +207,22 @@ html.rz-modal-open {
   background: var(--paper-2);
 }
 .rz .rz-rq-portrait .rz-portrait__initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--f-display);
   font-size: 20px;
+  font-weight: 600;
+  color: var(--subtle);
+}
+/* The test-environment fee note wraps inside the price card instead of running past it. */
+.rz .rz-rq-aside .rz-testnote,
+.rz .rz-rq-aside .rz-testnote .tag {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
 }
 .rz .rz-rq-matter {
   display: grid;
