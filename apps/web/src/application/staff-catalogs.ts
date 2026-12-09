@@ -239,6 +239,8 @@ export type CatalogReads = {
   readonly overview: () => Promise<RowsResult>;
   // staff_jurisdiction_management(p_jurisdiction_id)
   readonly management: (jurisdictionId: string) => Promise<DocumentResult>;
+  // staff_platform_defaults_overview()
+  readonly platformDefaults: () => Promise<DocumentResult>;
   // staff_practice_area_library()
   readonly library: () => Promise<RowsResult>;
   // staff_practice_area_jurisdictions(p_practice_area_id)
@@ -1306,6 +1308,135 @@ export async function resolveJurisdictionDirectory(
       rows: read,
       complete: read.length < OVERVIEW_BOUND,
     });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// --- The platform defaults overview -----------------------------------------
+
+export type PlatformDefaultVersion = {
+  readonly id: string;
+  readonly label: string;
+  readonly status: string;
+  readonly developmentOnly: boolean;
+  readonly effectiveFrom: string;
+  readonly effectiveUntil: string | null;
+  readonly inEffect: boolean;
+};
+export type PlatformDefaultsJurisdiction = {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly lifecycleState: string;
+  readonly inherited: boolean;
+  readonly hasSelection: boolean;
+  readonly timingReady: boolean;
+};
+export type PlatformDefaultsView =
+  | Refusal
+  | {
+      readonly status: "ready";
+      readonly defaults: readonly PlatformDefaultVersion[];
+      readonly jurisdictions: readonly PlatformDefaultsJurisdiction[];
+    };
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readPlatformDefaults(value: unknown): {
+  defaults: PlatformDefaultVersion[];
+  jurisdictions: PlatformDefaultsJurisdiction[];
+} | null {
+  const root = record(value);
+  if (
+    root === null ||
+    !Array.isArray(root.defaults) ||
+    !Array.isArray(root.jurisdictions)
+  ) {
+    return null;
+  }
+  const defaults: PlatformDefaultVersion[] = [];
+  for (const item of root.defaults) {
+    const r = record(item);
+    if (
+      r === null ||
+      !isUuid(r.id) ||
+      typeof r.label !== "string" ||
+      typeof r.status !== "string" ||
+      typeof r.development_only !== "boolean" ||
+      typeof r.in_effect !== "boolean" ||
+      typeof r.effective_from !== "string" ||
+      !(r.effective_until === null || typeof r.effective_until === "string")
+    ) {
+      return null;
+    }
+    defaults.push({
+      id: r.id,
+      label: r.label,
+      status: r.status,
+      developmentOnly: r.development_only,
+      effectiveFrom: r.effective_from,
+      effectiveUntil: r.effective_until,
+      inEffect: r.in_effect,
+    });
+  }
+  const jurisdictions: PlatformDefaultsJurisdiction[] = [];
+  for (const item of root.jurisdictions) {
+    const r = record(item);
+    if (
+      r === null ||
+      !isUuid(r.id) ||
+      typeof r.name !== "string" ||
+      typeof r.code !== "string" ||
+      typeof r.lifecycle_state !== "string" ||
+      typeof r.inherited !== "boolean" ||
+      typeof r.has_selection !== "boolean" ||
+      typeof r.timing_ready !== "boolean"
+    ) {
+      return null;
+    }
+    jurisdictions.push({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      lifecycleState: r.lifecycle_state,
+      inherited: r.inherited,
+      hasSelection: r.has_selection,
+      timingReady: r.timing_ready,
+    });
+  }
+  return { defaults, jurisdictions };
+}
+
+// For a global policy-configuration holder only: any other caller, or a read
+// that does not add up, gets no panel (never an error page).
+export async function resolvePlatformDefaults(
+  sources: CatalogSources,
+): Promise<PlatformDefaultsView> {
+  try {
+    const staff = await verifiedStaffWithAny(
+      sources.staff,
+      "manage_policy_configuration",
+    );
+    const reads = await readsFor(sources, staff);
+    if (!isReads(reads)) {
+      return reads;
+    }
+    const document = documentOf(await attempt(() => reads.platformDefaults()));
+    if (document === null) {
+      return UNAVAILABLE;
+    }
+    if (document.value === null) {
+      return DENIED;
+    }
+    const read = readPlatformDefaults(document.value);
+    return read === null
+      ? UNAVAILABLE
+      : Object.freeze({ status: "ready", ...read });
   } catch {
     return UNAVAILABLE;
   }

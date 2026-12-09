@@ -238,3 +238,59 @@ begin
   );
 end;
 $function$;
+
+-- ---------------------------------------------------------------------------
+-- The platform defaults overview (staff read): the platform-wide scheduling versions and, per jurisdiction the
+-- caller configures, whether it inherits the platform default or has its own version and whether its effective
+-- consultation timing is complete. Reads only; nothing is written.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.staff_platform_defaults_overview()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $function$
+declare
+  v_defaults jsonb;
+  v_rows jsonb;
+begin
+  if public.has_staff_capability('manage_policy_configuration', null, false) is not true then
+    return null;
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', d.id, 'label', d.version_label, 'status', d.status, 'development_only', d.development_only,
+    'effective_from', d.effective_from, 'effective_until', d.effective_until,
+    'in_effect', d.effective_from <= clock_timestamp()
+      and (d.effective_until is null or d.effective_until > clock_timestamp())
+  ) order by d.effective_from desc, d.created_at desc), '[]'::jsonb)
+  into v_defaults
+  from (
+    select v.* from public.policy_versions as v
+    where v.policy_type_code = 'scheduling' and v.jurisdiction_id is null
+    order by v.effective_from desc, v.created_at desc
+    limit 5
+  ) as d;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', x.id, 'name', x.name, 'code', x.code, 'lifecycle_state', x.lifecycle_state,
+    'inherited', x.inherited, 'has_selection', x.version_id is not null,
+    'timing_ready', public.consultation_timing_configured(x.id, clock_timestamp())
+  ) order by x.name collate "C", x.id), '[]'::jsonb)
+  into v_rows
+  from (
+    select j.id, j.name, j.code, j.lifecycle_state, s.policy_version_id as version_id,
+      coalesce((select pv.jurisdiction_id is null from public.policy_versions as pv where pv.id = s.policy_version_id), false) as inherited
+    from public.jurisdictions as j
+    left join lateral public.staff_policy_selection('scheduling', j.id) as s on true
+    where public.staff_configures_jurisdiction(j.id)
+    limit 200
+  ) as x;
+  return jsonb_build_object('defaults', v_defaults, 'jurisdictions', v_rows);
+end;
+$function$;
+
+revoke all on function public.staff_platform_defaults_overview() from public, anon, authenticated, service_role;
+grant execute on function public.staff_platform_defaults_overview() to authenticated;
+comment on function public.staff_platform_defaults_overview() is
+  'DEV-001 platform operational defaults: for a global policy-configuration holder, the platform-wide scheduling versions (newest five) and per jurisdiction the caller configures whether the effective scheduling version is inherited and whether its consultation timing is complete. Reads only.';

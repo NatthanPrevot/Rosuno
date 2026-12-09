@@ -701,14 +701,22 @@ export async function resolveAttorneySchedule(
       return UNAVAILABLE;
     }
     const today = new Date(now).toISOString().slice(0, 10);
-    const [calendarAnswer, ruleAnswer, blackoutAnswer, instantAnswer, zone] =
-      await Promise.all([
+    // The first read after a sign-in step-up or a cold start can run past its
+    // deadline; one repeat of the reads (never of a write) settles it.
+    const readAll = () =>
+      Promise.all([
         attempt(() => reads.calendar(addDays(today, -1), CALENDAR_READ_DAYS)),
         attempt(() => reads.activeRules()),
         attempt(() => reads.blackoutsEndingAfter(new Date(now).toISOString())),
         attempt(() => reads.instantStatus()),
         attempt(() => reads.timeZone()),
       ]);
+    let answers = await readAll();
+    if (answers.slice(0, 4).some((answer) => rowsOf(answer) === null)) {
+      answers = await readAll();
+    }
+    const [calendarAnswer, ruleAnswer, blackoutAnswer, instantAnswer, zone] =
+      answers;
     const [calendarRows, ruleRows, blackoutRows, instantRows] = [
       calendarAnswer,
       ruleAnswer,

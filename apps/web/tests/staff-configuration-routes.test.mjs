@@ -143,6 +143,7 @@ const CONFIGURATION_FILES = [
   // module the policy forms draw) and the policy pages' shared parts (a
   // server module drawing what the pages' own use cases answered).
   "app/staff/policies/parameter-editor.tsx",
+  "app/staff/policies/platform-defaults-panel.tsx",
   "app/staff/policies/policy-parts.tsx",
 ];
 
@@ -247,6 +248,9 @@ const CATALOG_SOURCED_PAGES = [
   "app/staff/catalog/page.tsx",
   "app/staff/jurisdictions/[jurisdiction]/page.tsx",
   "app/staff/jurisdictions/page.tsx",
+  // DEV-001 platform operational defaults: the policies page also reads the
+  // platform defaults overview.
+  "app/staff/policies/page.tsx",
 ];
 const CATALOG_IMPORT =
   /import \{ STAFF_CATALOG_SOURCES \} from "(?:\.\.\/)+src\/infrastructure\/staff\/staff-catalogs-adapter\.ts";/;

@@ -103,6 +103,8 @@ export function createCatalogReads(
               }),
             )
           : Promise.resolve(UNREADABLE_DOCUMENT),
+      platformDefaults: () =>
+        document(() => client.rpc("staff_platform_defaults_overview")),
       library: () => rows(() => client.rpc("staff_practice_area_library")),
       areaJurisdictions: (areaId: string) =>
         isUuid(areaId)

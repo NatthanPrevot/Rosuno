@@ -31,9 +31,39 @@ test("PD-2. the fallback scope is jurisdiction and regulatory mode null, with th
 
 test("PD-3. a conflict is never resolved silently, no row is inserted and no privilege changes", () => {
   assert.match(sql, /'policy_conflict'/);
+  // The selector and the management read (everything before the overview).
+  const selector = sql
+    .slice(
+      0,
+      sql.indexOf(
+        "create or replace function public.staff_platform_defaults_overview",
+      ),
+    )
+    .replace(/^--.*$/gm, "");
+  assert.doesNotMatch(selector, /\binsert into\b|\bgrant\b|\brevoke\b/i);
+});
+
+test("PD-7. the platform defaults overview is a staff read granted to authenticated only, writing nothing", () => {
+  const overview = sql.slice(
+    sql.indexOf(
+      "create or replace function public.staff_platform_defaults_overview",
+    ),
+  );
+  assert.match(
+    overview,
+    /has_staff_capability\('manage_policy_configuration', null, false\) is not true/,
+  );
+  assert.match(
+    overview,
+    /revoke all on function public\.staff_platform_defaults_overview\(\) from public, anon, authenticated, service_role;/,
+  );
+  assert.match(
+    overview,
+    /grant execute on function public\.staff_platform_defaults_overview\(\) to authenticated;/,
+  );
   assert.doesNotMatch(
-    sql.replace(/^--.*$/gm, ""),
-    /\binsert into\b|\bgrant\b|\brevoke\b/i,
+    overview.replace(/^--.*$/gm, ""),
+    /\binsert into\b|\bupdate\b\s+public|\bdelete from\b/i,
   );
 });
 

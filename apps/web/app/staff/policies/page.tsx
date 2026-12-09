@@ -39,6 +39,8 @@ import {
   resolveDocumentPolicy,
   resolveMaterialDisclosure,
 } from "../../../src/application/request-materials.ts";
+import { resolvePlatformDefaults } from "../../../src/application/staff-catalogs.ts";
+import { STAFF_CATALOG_SOURCES } from "../../../src/infrastructure/staff/staff-catalogs-adapter.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { STAFF_MATERIAL_SOURCES } from "../../../src/infrastructure/workspaces/request-materials-adapter.ts";
 import {
@@ -67,6 +69,7 @@ import {
   DevelopmentTestConfigurationForm,
 } from "./forms.tsx";
 import { DisclosureForm, DocumentPolicyForm } from "./disclosure-form.tsx";
+import { PlatformDefaultsPanel } from "./platform-defaults-panel.tsx";
 import { Period, statusOf } from "./policy-parts.tsx";
 
 export const metadata: Metadata = {
@@ -167,6 +170,12 @@ export default async function PolicyConfigurationPage({
     ? `/staff/policies?${filters.toString()}`
     : "/staff/policies";
   const groups = groupsOf(view.versions);
+  // The platform defaults and each jurisdiction's readiness, on the first
+  // unfiltered page only; a global holder's view, absent for anyone else.
+  const defaults =
+    !filtered && view.pager.page === 1
+      ? await resolvePlatformDefaults(STAFF_CATALOG_SOURCES)
+      : null;
   const disclosure = view.canChange
     ? await resolveMaterialDisclosure(STAFF_MATERIAL_SOURCES)
     : null;
@@ -273,6 +282,9 @@ export default async function PolicyConfigurationPage({
             regulatoryMode={view.developmentTest.regulatoryModeLabel}
           />
         </Panel>
+      ) : null}
+      {defaults !== null && defaults.status === "ready" ? (
+        <PlatformDefaultsPanel view={defaults} />
       ) : null}
       <AppForm
         className="st-pol-filters"

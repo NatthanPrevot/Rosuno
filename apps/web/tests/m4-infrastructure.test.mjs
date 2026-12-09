@@ -943,6 +943,7 @@ const MVP001_STAFF_APP = [
   // the policy pages' shared parts (a server module); their own contract is
   // SR-1 in staff-configuration-routes.test.mjs.
   "app/staff/policies/parameter-editor.tsx",
+  "app/staff/policies/platform-defaults-panel.tsx",
   "app/staff/policies/policy-parts.tsx",
   // MVP-001 S11: the shared review item list (a server module) and its
   // controls (a client module), and the review moderation page, its forms and

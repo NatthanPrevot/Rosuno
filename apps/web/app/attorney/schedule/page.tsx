@@ -589,10 +589,21 @@ export default async function AttorneySchedulePage({
   // after the schedule (each deciding access again); the Client preview only.
   // DEV-001 release 6 staging fixes (P4): the attorney's own response hours
   // and booking settings, read for their section only.
+  // The hours section also reads them, only to say plainly whether the
+  // attorney is receiving scheduled requests yet.
   const settingsPage =
-    section === "response"
+    section === "response" || section === "hours"
       ? await resolveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES)
       : null;
+  const notReceiving =
+    section === "hours" &&
+    view.stage === "approved" &&
+    settingsPage !== null &&
+    settingsPage.status === "ready" &&
+    !settingsPage.jurisdictions.some(
+      (j) => j.selected && j.receiving === true,
+    ) &&
+    settingsPage.jurisdictions.some((j) => j.selected && j.hoursApply);
   const listings =
     section === "preview"
       ? await resolveOwnListings(
@@ -639,6 +650,15 @@ export default async function AttorneySchedulePage({
         // (hours are prepared from the applicant workspace's Overview).
         applicant={view.stage === "approved" ? null : "/attorney/application"}
       >
+        {notReceiving ? (
+          <Alert tone="warning" title="Clients can’t book scheduled times yet">
+            Your open hours below only take effect once you confirm the hours
+            you’ll respond to scheduled requests. It takes one click.{" "}
+            <AppLink href="/attorney/schedule?section=response">
+              Confirm your response hours
+            </AppLink>
+          </Alert>
+        ) : null}
         {section === "response" ? (
           <ResponseSection page={settingsPage} />
         ) : section === "preview" ? (

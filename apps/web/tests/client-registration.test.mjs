@@ -4179,7 +4179,7 @@ const RPC_OCCURRENCES = Object.freeze({
   // (staff_record_authenticator_phone_check,
   // staff_begin_authenticator_email_check,
   // staff_verify_authenticator_email_code), fifteen in all // DEV-001
-  ["src/infrastructure/staff/staff-catalogs-adapter.ts"]: 15,
+  ["src/infrastructure/staff/staff-catalogs-adapter.ts"]: 16,
   // and the attorney's own authenticator-reset notice (no argument; the
   // database derives the caller) // DEV-001
   ["src/infrastructure/identity/authenticator-reset-notice-adapter.ts"]: 1,
