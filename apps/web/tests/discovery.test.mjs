@@ -1239,6 +1239,9 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     // DEV-001 pass 5 (Feature 4): the attorney profile photo route (its own
     // contract is in attorney-photo.test.mjs).
     "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+    // DEV-001: the profile read made once per request, shared by the page's
+    // metadata and the screen.
+    "app/(public)/attorneys/[attorney]/profile-read.ts",
     "app/(public)/attorneys/[attorney]/profile-screen.tsx",
     "app/(public)/attorneys/[attorney]/starts/route.ts",
   ]);
@@ -1323,7 +1326,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     profile,
     // DEV-001 release 6 staging fixes (L1): through the direct-link
     // resolution (the attorney's one listed jurisdiction).
-    /const view = await resolveAttorneyProfileForLink\(\n {4}DISCOVERY_SOURCES,\n {4}attorney,\n {4}jurisdiction,\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+    /const view = await readProfileForLink\(attorney, jurisdiction\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
   const continueAction = read("app/(public)/attorneys/[attorney]/actions.ts");
   assert.match(continueAction, /^"use server";\n/);
@@ -1383,6 +1386,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     "app/(public)/find-an-attorney/select/actions.ts",
     "app/(public)/attorneys/[attorney]/page.tsx",
     "app/(public)/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/attorneys/[attorney]/profile-read.ts",
     "app/(public)/attorneys/[attorney]/actions.ts",
     "app/(public)/attorneys/[attorney]/starts/route.ts",
     "app/@modal/(.)attorneys/[attorney]/page.tsx",
@@ -1941,4 +1945,48 @@ test("L1. a profile opened with no jurisdiction is the profile for the attorney'
     await resolveAttorneyProfileForLink(named.sources, "x", undefined),
     { status: "not-found" },
   );
+});
+
+test("L2. DEV-001: the profile's independent reads are asked together, not one after another", async () => {
+  // Each read waits until all six have started: asked one after another, the
+  // first would wait for a start that never comes and the race below loses.
+  const wanted = 6;
+  const started = [];
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const asked = (name, result) => async () => {
+    started.push(name);
+    if (started.length === wanted) {
+      release();
+    }
+    await gate;
+    return result;
+  };
+  const sources = {
+    reads: async () => ({
+      profile: async () => rows([profileRow({ upcoming_windows: [] })]),
+      offers: asked("offers", rows([])),
+      practiceAreas: asked("practiceAreas", rows([])),
+      offerOptions: asked("offerOptions", rows([])),
+      cardDetails: asked("cardDetails", rows([])),
+      talkNowLengths: asked("talkNowLengths", rows([])),
+      holdPeriod: asked("holdPeriod", rows([])),
+    }),
+  };
+  const view = await Promise.race([
+    resolveAttorneyProfile(sources, ATTORNEY, J_A),
+    new Promise((resolve) => setTimeout(() => resolve("sequential"), 1000)),
+  ]);
+  assert.notEqual(view, "sequential");
+  assert.equal(view.status, "ready");
+  assert.deepEqual([...started].sort(), [
+    "cardDetails",
+    "holdPeriod",
+    "offerOptions",
+    "offers",
+    "practiceAreas",
+    "talkNowLengths",
+  ]);
 });

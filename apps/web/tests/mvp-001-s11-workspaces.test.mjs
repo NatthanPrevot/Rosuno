@@ -749,6 +749,7 @@ test("S11C-2 one consistent navigation per workspace: fixed first-party links, e
       "consultations",
       "matters",
       "payments",
+      "saved",
       "profile",
       "settings",
       "help",

@@ -515,7 +515,7 @@ export default async function RequestPage({
             <LocalTime at={record.responseDeadline} style="day-time" />
           </Row>
         )}
-        {record.quoteValidUntil === null ? null : (
+        {record.quoteValidUntil === null || requestEnded ? null : (
           <Row label="Price held until">
             <LocalTime at={record.quoteValidUntil} style="day-time" />
           </Row>
@@ -787,6 +787,22 @@ export default async function RequestPage({
           </div>
         </div>
       ) : null}
+      {/* DEV-001: a Request that ended without a decision to choose again
+          from (withdrawn, expired, not sent) says what to do next, as a
+          declined one does, instead of leaving the client at a dead end. */}
+      {requestEnded &&
+      !accepted &&
+      !(
+        decision !== null &&
+        (decision.endedReason === "declined" ||
+          decision.endedReason === "could_not_proceed")
+      ) ? (
+        <div className="row l-g10-fwrwrap">
+          <AppLink className="btn btn-ink" href="/find-an-attorney">
+            Find an attorney
+          </AppLink>
+        </div>
+      ) : null}
       {record.message === null ? null : (
         <div className="stack l-g4">
           <h2 className="h4">{YOUR_MESSAGE}</h2>
@@ -795,68 +811,76 @@ export default async function RequestPage({
           ))}
         </div>
       )}
-      <div className="stack l-g10 l-pt12-bt1-solid-line">
-        <h2 className="h4">Payment</h2>
-        {payment === null ? (
-          <Alert tone="error" title="Payment status unavailable" role="alert">
-            The payment status could not be shown right now. Please try again
-            later.
-          </Alert>
-        ) : (
-          <>
-            <Text>{PAYMENT_STEP_TEXT[payment.step]}</Text>
-            {latest === null ? null : (
-              <div className="stack l-g10" aria-label="Latest payment">
-                <Row label="Status">
-                  <ClientPill
-                    tone={
-                      (paymentState ?? PAYMENT_STATE_LABELS[latest.state]).tone
-                    }
-                  >
-                    {(paymentState ?? PAYMENT_STATE_LABELS[latest.state]).label}
-                  </ClientPill>
-                </Row>
-                <Row label="Started">
-                  <LocalTime at={latest.createdAt} style="day-time" />
-                </Row>
-                {latest.authorizedAt === null ? null : (
-                  <Row label="Authorized">
-                    <LocalTime at={latest.authorizedAt} style="day-time" />
+      {payment !== null &&
+      payment.step === "not_applicable" &&
+      latest === null ? null : (
+        <div className="stack l-g10 l-pt12-bt1-solid-line">
+          <h2 className="h4">Payment</h2>
+          {payment === null ? (
+            <Alert tone="error" title="Payment status unavailable" role="alert">
+              The payment status could not be shown right now. Please try again
+              later.
+            </Alert>
+          ) : (
+            <>
+              <Text>{PAYMENT_STEP_TEXT[payment.step]}</Text>
+              {latest === null ? null : (
+                <div className="stack l-g10" aria-label="Latest payment">
+                  <Row label="Status">
+                    <ClientPill
+                      tone={
+                        (paymentState ?? PAYMENT_STATE_LABELS[latest.state])
+                          .tone
+                      }
+                    >
+                      {
+                        (paymentState ?? PAYMENT_STATE_LABELS[latest.state])
+                          .label
+                      }
+                    </ClientPill>
                   </Row>
-                )}
-                {paymentLines.length === 0 ? null : (
-                  <div className="stack l-g4">
-                    {paymentLines.map((line) => (
-                      <p className="sm" key={line}>
-                        {line}
-                      </p>
-                    ))}
+                  <Row label="Started">
+                    <LocalTime at={latest.createdAt} style="day-time" />
+                  </Row>
+                  {latest.authorizedAt === null ? null : (
+                    <Row label="Authorized">
+                      <LocalTime at={latest.authorizedAt} style="day-time" />
+                    </Row>
+                  )}
+                  {paymentLines.length === 0 ? null : (
+                    <div className="stack l-g4">
+                      {paymentLines.map((line) => (
+                        <p className="sm" key={line}>
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  <div className="row l-g10-fwrwrap">
+                    <AppLink
+                      className="btn btn-line btn-sm"
+                      href={`/client/payments/${latest.id}`}
+                    >
+                      View payment receipt
+                    </AppLink>
                   </div>
-                )}
-                <div className="row l-g10-fwrwrap">
-                  <AppLink
-                    className="btn btn-line btn-sm"
-                    href={`/client/payments/${latest.id}`}
-                  >
-                    View payment receipt
-                  </AppLink>
                 </div>
-              </div>
-            )}
-            {payment.payable && !payNow ? (
-              <AuthorizePaymentForm
-                requestId={record.id}
-                label={
-                  latest?.state === "pending_authorization"
-                    ? CONTINUE_LABEL
-                    : AUTHORIZE_LABEL
-                }
-              />
-            ) : null}
-            <p className="xs subtle">{PAYMENT_STATUS_NOTE}</p>
-          </>
-        )}
-      </div>
+              )}
+              {payment.payable && !payNow ? (
+                <AuthorizePaymentForm
+                  requestId={record.id}
+                  label={
+                    latest?.state === "pending_authorization"
+                      ? CONTINUE_LABEL
+                      : AUTHORIZE_LABEL
+                  }
+                />
+              ) : null}
+              <p className="xs subtle">{PAYMENT_STATUS_NOTE}</p>
+            </>
+          )}
+        </div>
+      )}
       {view.withdrawable ? (
         <WithdrawRequestForm
           requestId={record.id}

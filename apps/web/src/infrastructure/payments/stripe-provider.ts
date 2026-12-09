@@ -186,8 +186,10 @@ export function readStripeApiConfiguration(
 export function checkoutIdempotencyKey(
   idempotencyKey: string,
   paymentMethodTypes: readonly string[],
+  customerReference: string | null = null,
 ): string {
-  return `${idempotencyKey}-pm-${paymentMethodTypes.join(".")}`;
+  const base = `${idempotencyKey}-pm-${paymentMethodTypes.join(".")}`;
+  return customerReference === null ? base : `${base}-cus-${customerReference}`;
 }
 
 // The webhook signing secret, or null when the route is unavailable.
@@ -501,6 +503,16 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
       if (paymentMethodTypes === null) {
         return REJECTED;
       }
+      // DEV-001 (saved card at booking): a client with a saved card is the
+      // customer of the page, which then offers those cards to choose from;
+      // the client confirms the payment there and enters no card again.
+      const customerReference = input.customerReference ?? null;
+      if (
+        customerReference !== null &&
+        !isProviderReference(customerReference)
+      ) {
+        return REJECTED;
+      }
       const returnUrl = `${configuration.origin}/client/requests/${input.requestId}`;
       return call(
         "POST",
@@ -522,6 +534,17 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
           success_url: `${returnUrl}?checkout=${CHECKOUT_RETURNED}`,
           cancel_url: returnUrl,
           expires_at: input.expiresAt,
+          ...(customerReference === null
+            ? {}
+            : {
+                customer: customerReference,
+                "saved_payment_method_options[allow_redisplay_filters][0]":
+                  "always",
+                "saved_payment_method_options[allow_redisplay_filters][1]":
+                  "limited",
+                "saved_payment_method_options[allow_redisplay_filters][2]":
+                  "unspecified",
+              }),
           // DEV-001 release 6: exactly the configured payment method types.
           ...Object.fromEntries(
             paymentMethodTypes.map((type, index) => [
@@ -530,7 +553,11 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
             ]),
           ),
         },
-        checkoutIdempotencyKey(idempotencyKey, paymentMethodTypes),
+        checkoutIdempotencyKey(
+          idempotencyKey,
+          paymentMethodTypes,
+          customerReference,
+        ),
       );
     },
     retrieveCheckout: async (reference: string) =>

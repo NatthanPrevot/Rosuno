@@ -1485,7 +1485,11 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     "app/client/requests/[request]/page.tsx",
     "app/client/requests/actions.ts",
     "app/client/requests/new/forms.tsx",
+    // DEV-001 (booking materials): the review's documents.
+    "app/client/requests/new/materials-actions.ts",
+    "app/client/requests/new/materials-forms.tsx",
     "app/client/requests/new/page.tsx",
+    "app/client/requests/new/saved-methods-note.tsx",
   ]);
   const review = codeOf(read("app/client/requests/new/page.tsx"));
   assert.match(review, /await connection\(\);/);

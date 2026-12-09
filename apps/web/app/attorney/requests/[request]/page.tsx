@@ -100,6 +100,7 @@ import { CounterpartTime } from "../../../../src/presentation/dual-zone.tsx";
 import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { DecisionPanel } from "./forms.tsx";
+import { ClientMaterials } from "./materials-panel.tsx";
 
 export const metadata: Metadata = {
   title: "Request",
@@ -425,10 +426,11 @@ export default async function AttorneyRequestPage({
           )}
           <div className="w-priv">
             <p className="lbl">From the client</p>
-            <p className="sm muted aw-priv-note">
-              {DETAIL_NOTE}{" "}
-              <span className="gate">Disclosure rule pending</span>
-            </p>
+            {record.state === "accepted" ? (
+              <ClientMaterials requestId={record.id} />
+            ) : (
+              <p className="sm muted aw-priv-note">{DETAIL_NOTE}</p>
+            )}
           </div>
           {record.state === "accepted" ? (
             record.consultationState === null ? (

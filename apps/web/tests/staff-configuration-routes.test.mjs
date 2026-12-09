@@ -133,6 +133,10 @@ const CONFIGURATION_FILES = [
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
   "app/staff/policies/[version]/page.tsx",
+  // DEV-001: the booking materials disclosure switch (a client form and its
+  // gated server action) beside the policy list.
+  "app/staff/policies/disclosure-actions.ts",
+  "app/staff/policies/disclosure-form.tsx",
   "app/staff/policies/forms.tsx",
   "app/staff/policies/page.tsx",
   // DEV-001 release 4 (pass 15b): the structured settings editor (a client
@@ -143,6 +147,10 @@ const CONFIGURATION_FILES = [
 ];
 
 // MVP-001 S11: the completion workspaces' staff files.
+// DEV-001: the reported reviews page reads its own sources (the review
+// report adapter), like the other workspaces.
+const REVIEW_REPORT_STAFF_FILES = ["app/staff/reviews/reported/page.tsx"];
+
 const S11_STAFF_FILES = [
   "app/staff/complaints/[case]/page.tsx",
   "app/staff/complaints/actions.ts",
@@ -168,6 +176,10 @@ const S11_STAFF_FILES = [
 // files outside the finance workspace (the financial activity summary is
 // admitted with the finance files below).
 const S11_OPERATIONS_STAFF_FILES = [
+  // DEV-001: marketplace and business analytics.
+  "app/staff/analytics/business-section.tsx",
+  "app/staff/analytics/page.tsx",
+  "app/staff/analytics/trend-chart.tsx",
   "app/staff/attorneys/[attorney]/page.tsx",
   "app/staff/attorneys/actions.ts",
   "app/staff/attorneys/forms.tsx",
@@ -282,6 +294,7 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
         !f.startsWith("app/staff/verification/") &&
         !f.startsWith("app/staff/finance/") &&
         !S11_STAFF_FILES.includes(f) &&
+        !REVIEW_REPORT_STAFF_FILES.includes(f) &&
         !S11_OPERATIONS_STAFF_FILES.includes(f) &&
         !S11_PS_A6_STAFF_FILES.includes(f) &&
         !APPEARANCE_STAFF_FILES.includes(f) &&
@@ -521,6 +534,25 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       importsOf(read(file)).every(
         (specifier) => !/infrastructure/.test(specifier),
       ),
+      file,
+    );
+  }
+  assert.deepEqual(
+    filesIn("app/staff/").filter((f) => REVIEW_REPORT_STAFF_FILES.includes(f)),
+    REVIEW_REPORT_STAFF_FILES,
+  );
+  for (const file of REVIEW_REPORT_STAFF_FILES) {
+    const source = read(file);
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
+    assert.match(code, /robots: \{ index: false, follow: false \},/, file);
+    assert.ok(code.indexOf("await connection();") > 0, file);
+    assert.ok(code.includes(stepUpPrefixOf(file)), file);
+    assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);
+    assert.doesNotMatch(code, /STAFF_CONFIGURATION_SOURCES/, file);
+    assert.match(
+      code,
+      /from "(?:\.\.\/)+src\/infrastructure\/consultations\/review-reports-adapter\.ts";/,
       file,
     );
   }
@@ -1135,6 +1167,12 @@ export const STAFF_DASHBOARD_SOURCES = {
 // DEV-001 release 6 (pass 18c): the reference catalogs' sources: the same
 // staff identity and capability reads, and the catalog reads the test gives
 // (none by default: unavailable); no write // DEV-001
+// DEV-001: the booking materials disclosure switch's sources: the same staff
+// identity and capability reads, and no port (unavailable: nothing shown).
+export const STAFF_MATERIAL_SOURCES = {
+  get staff() { return delegate; },
+  port: async () => null,
+};
 export const STAFF_CATALOG_SOURCES = {
   get staff() { return delegate; },
   reads: async () => (wiring.catalog === null ? null : wiring.catalog()),
@@ -1230,6 +1268,10 @@ const ACTION_NAMES = [
   ...codeOf(read("app/staff/catalog-actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
   ),
+  // DEV-001: the booking materials disclosure switch's action.
+  ...codeOf(read("app/staff/policies/disclosure-actions.ts")).matchAll(
+    /^export async function (\w+)\(/gm,
+  ),
 ].map((m) => m[1]);
 write(
   "actions.mjs",
@@ -1289,7 +1331,9 @@ function targetOf(from, specifier) {
     // DEV-001 release 5 (pass 16b): the record's practice-area reviews.
     path === "src/infrastructure/staff/staff-practice-area-adapter.ts" ||
     // DEV-001 release 6 (pass 18c): the reference catalogs' sources.
-    path === "src/infrastructure/staff/staff-catalogs-adapter.ts"
+    path === "src/infrastructure/staff/staff-catalogs-adapter.ts" ||
+    // DEV-001: the booking materials disclosure switch's sources.
+    path === "src/infrastructure/workspaces/request-materials-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
@@ -1312,7 +1356,9 @@ function targetOf(from, specifier) {
     // which the record's inline decisions post to.
     path === "app/staff/verification/practice-areas/actions.ts" ||
     // DEV-001 release 6 (pass 18c): the reference catalogs' actions.
-    path === "app/staff/catalog-actions.ts"
+    path === "app/staff/catalog-actions.ts" ||
+    // DEV-001: the booking materials disclosure switch's action.
+    path === "app/staff/policies/disclosure-actions.ts"
   ) {
     return target("actions.mjs");
   }

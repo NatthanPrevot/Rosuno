@@ -1529,6 +1529,8 @@ function probes() {
           // DEV-001 pass 11 (20261208030000): the attorney's own application
           // history (authenticated, aal2), stable, which writes nothing.
           "attorney_application_history:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "attorney_attest_request_materials:v",
           // DEV-001 release 6 staging fixes, P4 (20261221070000): the attorney's
           // availability publish set (authenticated), which writes only through the
           // single availability commands, and its preview (authenticated), stable,
@@ -1618,6 +1620,8 @@ function probes() {
           // single availability commands, and its preview (authenticated), stable,
           // which writes nothing; no M4 relation.
           "attorney_publish_availability_set:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "attorney_published_reviews:s",
           // MVP-001 S11 pass 2 (20261127110000): the rejoin detection triggers,
           // which write only Reconciliation Exceptions and audit events; no M4
           // relation.
@@ -1639,9 +1643,15 @@ function probes() {
           // licence's withdrawal marker, withdrawn_at, set once).
           "attorney_replace_flagged_insurance:v",
           "attorney_replace_flagged_license:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "attorney_report_review:v",
           // MVP-001 S8 (20261124020000): the attorney's own request reads
           // (authenticated, aal2), which write nothing.
           "attorney_request:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "attorney_request_materials:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "attorney_request_materials_state:s",
           "attorney_request_practice_area:v",
           "attorney_requests:s",
           // DEV-001 pass 9 (20261207010000): the attorney's resolved Requests
@@ -1736,6 +1746,8 @@ function probes() {
           // authorization (authenticated only), which writes only the payment
           // attempt, an operational job and audit events; no M4 relation.
           "client_authorize_payment:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_begin_payment_method_setup:v",
           // DEV-001 release 6 staging fixes (D-B, 20261220090000): which of
           // the client's own open legal matters match an attorney
           // (authenticated), stable, which writes nothing.
@@ -1743,6 +1755,10 @@ function probes() {
           // P5-001 re-pin: the client intake and configuration-publication
           // functions, which write no M4 relation.
           "client_close_intake:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_close_payment_method_setup:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_complete_payment_method_setup:v",
           // MVP-001 S3 part 2 re-pin (20261119050000): the client's AI
           // suggestion decision, which writes only ai_suggestions,
           // unreviewed jurisdiction assessments and audit events.
@@ -1771,6 +1787,8 @@ function probes() {
           // consultation_documents for the client), stable, which writes
           // nothing.
           "client_documents:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_intake_documents:s",
           "client_intake_jurisdictions:s",
           "client_intake_practice_areas:s",
           // MVP-001 S6 re-pin (20261122030000): the client's own Intake
@@ -1780,6 +1798,10 @@ function probes() {
           // MVP-001 S7 re-pin (20261123020000): the client's own checkout link
           // and receipt reads (authenticated only), which write nothing.
           "client_payment_checkout:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_payment_method_context:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_payment_method_removal_ref:s",
           "client_payment_receipt:s",
           // DEV-001 release 6, pass 18b (20261215010000): whether a payment
           // review of the client's own payment attempt is open (authenticated
@@ -1787,6 +1809,8 @@ function probes() {
           "client_payment_review_open:s",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "client_payments:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_record_payment_customer:v",
           // DEV-001 release 6, pass 17b (20261212010000): the client's own
           // Referral's attorney and jurisdiction (authenticated;
           // client_request_review's authorization; stable), which writes
@@ -1811,6 +1835,8 @@ function probes() {
           // rejection, and the post-submission change seam, which writes
           // nothing but an expiry transition; no M4 relation.
           "client_reject_ai_suggestion:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_remove_saved_payment_method:v",
           // MVP-001 S6 re-pin (20261122030000): the client's own Request
           // (authenticated only), which writes nothing.
           "client_request:s",
@@ -1842,6 +1868,14 @@ function probes() {
           // Consultations (authenticated), which writes nothing.
           "client_reviews:s",
           "client_save_intake_revision:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_saved_attorney_keys:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_saved_attorneys:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_saved_payment_methods:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "client_set_saved_attorney:v",
           // DEV-001 release 6 staging fixes, P4 (20261221020000): the attorney's own
           // scheduling settings, the client's time zone and notification preferences
           // (authenticated; writes change only the four P4 relations and audit
@@ -2027,6 +2061,14 @@ function probes() {
           "has_resource_metadata_access:s",
           // MVP-001 S1 re-pin (20261117030000).
           "has_staff_capability:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "intake_document_begin:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "intake_document_limits:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "intake_document_removal_guard:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "intake_document_remove:v",
           // MVP-001 S2 re-pin (20261118010000): the worker functions
           // (service_role only), which write no M4 relation.
           "job_claim:v",
@@ -2110,6 +2152,8 @@ function probes() {
           // events; reads write nothing); no M4 relation.
           "notification_set_preference:v",
           "notification_unread_count:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "payment_checkout_customer:s",
           // MVP-001 S7 re-pin (20261123020000): the payment worker and webhook
           // recording functions (service_role only) and the two payment
           // trigger functions (executable by no API role), which write only
@@ -2216,6 +2260,8 @@ function probes() {
           // (20261123020000): replaced under its own name (the payment flow
           // policy joins its evidence); the same writes.
           "request_create:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "request_materials_open:s",
           // MVP-001 S6 re-pin (20261122020000): the request options read
           // (authenticated only), which writes nothing.
           "request_options:s",
@@ -2242,6 +2288,8 @@ function probes() {
           "resource_begin_verification_artifact:v",
           "resource_begin_voice_memo:v",
           "resource_finalize_upload:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "review_reports_guard:v",
           // MVP-001 S11 (20261127040000): the client's review submission
           // (authenticated), which writes only one review and an audit event; no
           // M4 relation.
@@ -2302,6 +2350,8 @@ function probes() {
           "staff_break_glass_grant:s",
           "staff_break_glass_grants_mine:s",
           "staff_break_glass_queue:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "staff_business_analytics:v",
           "staff_cancel_job:v",
           // DEV-001 release 6 staging fixes, H1 (20261220020000): the batched
           // staff scope reads (authenticated, aal2 through has_staff_capability;
@@ -2422,6 +2472,8 @@ function probes() {
           "staff_finance_summary:s",
           "staff_grant_capability:v",
           "staff_grant_launch_authorization:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "staff_intake_document_policy:s",
           // DEV-001 release 6, pass 18c re-pin (see
           // account_authenticator_reset_notice above) // DEV-001
           "staff_jurisdiction_management:s",
@@ -2444,6 +2496,8 @@ function probes() {
           // MVP-001 S11 (20261127050000): the Legal Hold list (authenticated,
           // aal2, manage_legal_holds), which writes nothing.
           "staff_legal_holds:s",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "staff_marketplace_analytics:s",
           // DEV-001 pass 6 (see staff_dashboard_schedule above).
           "staff_marketplace_counts:s",
           // DEV-001 (20261201010000): the staff member identity read of the
@@ -2526,8 +2580,12 @@ function probes() {
           // account_authenticator_reset_notice above) // DEV-001
           "staff_rename_practice_area:v",
           "staff_rename_practice_area_subcategory:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "staff_reported_reviews:s",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_request_break_glass:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "staff_request_material_disclosure:s",
           // MVP-001 S7 re-pin (20261123020000): finance writes, as above.
           "staff_request_reconciliation:v",
           "staff_request_refund:v",
@@ -2584,12 +2642,16 @@ function probes() {
           // which write only the appearance relations and audit events; no M4
           // relation.
           "staff_save_site_appearance_draft:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "staff_set_intake_document_policy:v",
           "staff_set_practice_area_active:v",
           // DEV-001 pass 7 (20261205020000): a practice area's home page copy
           // (authenticated, aal2, manage_jurisdiction_configuration), which
           // writes only practice_area_presentations and audit events; no M4
           // relation.
           "staff_set_practice_area_presentation:v",
+          // DEV-001 ui-fidelity re-pin (20261228010000..20261229050000): authenticated or staff command/read; writes no M4 relation
+          "staff_set_request_material_disclosure:v",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,

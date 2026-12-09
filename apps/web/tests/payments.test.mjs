@@ -318,9 +318,12 @@ const PI = (overrides = {}) => ({
   ...overrides,
 });
 
-async function runHandler(type, context, script, recordOutcome) {
+async function runHandler(type, context, script, recordOutcome, customer) {
   const p = fakeProvider(script);
   const r = fakeRecorder(context, recordOutcome);
+  if (customer !== undefined) {
+    r.recorder.checkoutCustomer = async () => customer;
+  }
   const handlers = createPaymentJobHandlers({
     provider: async () => p.provider,
     recorder: async () => r.recorder,
@@ -347,6 +350,51 @@ async function runHandler(type, context, script, recordOutcome) {
     .map((c) => c[2]);
   return { outcome, providerCalls: p.calls, recorded };
 }
+
+// DEV-001 (saved card at booking): the checkout job names the client's
+// provider customer to the hosted page when the database gives one, prepares
+// the page as before when it gives none, and retries (creating nothing) when
+// the lookup was not answered.
+test("S7-5b. the checkout job offers a client's saved cards through the provider customer, and retries when the customer lookup is unknown", async () => {
+  const created = {
+    createCheckout: {
+      kind: "ok",
+      value: {
+        reference: "cs_test_synthetic",
+        status: "open",
+        paymentReference: null,
+        url: null,
+      },
+    },
+  };
+  const named = await runHandler(
+    "payment.checkout",
+    CONTEXT(),
+    created,
+    undefined,
+    "cus_synthetic",
+  );
+  assert.equal(named.outcome, JOB_DONE);
+  assert.equal(named.providerCalls[0][1].customerReference, "cus_synthetic");
+  const none = await runHandler(
+    "payment.checkout",
+    CONTEXT(),
+    created,
+    undefined,
+    null,
+  );
+  assert.equal(none.outcome, JOB_DONE);
+  assert.equal("customerReference" in none.providerCalls[0][1], false);
+  const unknown = await runHandler(
+    "payment.checkout",
+    CONTEXT(),
+    created,
+    undefined,
+    "unknown",
+  );
+  assert.equal(unknown.outcome, "PaymentJobRetry");
+  assert.deepEqual(unknown.providerCalls, []);
+});
 
 test("S7-5. the checkout job creates the hosted checkout with the deterministic key and the bounded expiry, records the reference, and resolves JOB_DONE only once the database recorded it", async () => {
   const run = await runHandler("payment.checkout", CONTEXT(), {

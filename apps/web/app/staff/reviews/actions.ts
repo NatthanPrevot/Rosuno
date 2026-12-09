@@ -43,6 +43,7 @@ async function gated(
   }
   if (state.status === "outcome") {
     revalidatePath("/staff/reviews");
+    revalidatePath("/staff/reviews/reported");
   }
   return state;
 }

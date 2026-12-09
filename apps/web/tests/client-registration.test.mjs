@@ -3512,6 +3512,10 @@ const AUTHENTICATION_ABUSE_RPCS = Object.freeze({
 // other file names them, so no request-scoped or browser path can record a
 // provider observation.
 const PAYMENT_RECORDING_RPCS = Object.freeze({
+  // DEV-001 (saved card at booking): the one read-only call naming the
+  // provider customer a hosted payment page offers saved cards for.
+  payment_checkout_customer:
+    'await admin\n          .rpc("payment_checkout_customer", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(PAYMENT_CALL_DEADLINE_MS));',
   payment_job_context:
     'await admin\n          .rpc("payment_job_context", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(PAYMENT_CALL_DEADLINE_MS));',
   payment_record_operation:
@@ -3855,6 +3859,10 @@ const OPERATIONS_RPCS = Object.freeze([
   // 2026-12-07): the staff directory searches over the whole lists.
   "staff_clients_search",
   "staff_profile_stage_search",
+  // DEV-001 (20261228020000): marketplace analytics counts for operations staff.
+  "staff_marketplace_analytics",
+  // DEV-001 (20261229030000): business analytics for operations staff.
+  "staff_business_analytics",
 ]);
 // MVP-001 S11 pass 2B: the participant workspace adapter calls the
 // database's own six workspace reads (the client's payment history and
@@ -4144,6 +4152,21 @@ const RPC_OCCURRENCES = Object.freeze({
   // notification preference read and command (no identity argument), pinned
   // by name below.
   ["src/infrastructure/workspaces/preference-adapter.ts"]: 4,
+  // DEV-001 (Saved attorneys): the client's own saved list and keys reads
+  // and the one save or remove command (no identity argument).
+  ["src/infrastructure/workspaces/saved-attorney-adapter.ts"]: 3,
+  // DEV-001 (booking materials): the documents, the attorney's materials
+  // state, materials and attestation, and the disclosure switch's read and
+  // change.
+  ["src/infrastructure/workspaces/request-materials-adapter.ts"]: 11,
+  // DEV-001 (review reports): the attorney's published reviews, the report
+  // command and the staff list of reported reviews.
+  ["src/infrastructure/consultations/review-reports-adapter.ts"]: 3,
+  // DEV-001 (saved payment methods): the client's own payment method context,
+  // saved list and removal reference reads and the five commands that record
+  // the customer, the consent and setup, the card, the closing of a setup and
+  // the removal (no identity argument).
+  ["src/infrastructure/workspaces/payment-method-adapter.ts"]: 8,
   // DEV-001 release 6 (pass 18c; 20261216020000 and 20261216030000): the
   // reference catalogs' six staff reads and five staff commands, each one
   // named call with only its named arguments (no actor) // DEV-001
@@ -5093,14 +5116,15 @@ function assertQuotaRpcContract(codes) {
   );
   assert.deepEqual(
     [...payment.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
-    ["jobContext", "recordOperation", "recordEvent"],
+    // DEV-001 (saved card at booking): and the customer lookup.
+    ["jobContext", "checkoutCustomer", "recordOperation", "recordEvent"],
   );
-  assert.equal(payment.match(/\.rpc\(/g).length, 3);
+  assert.equal(payment.match(/\.rpc\(/g).length, 4);
   assert.equal(
     payment.match(
       /\.abortSignal\(AbortSignal\.timeout\(PAYMENT_CALL_DEADLINE_MS\)\)/g,
     ).length,
-    3,
+    4,
   );
   assert.match(provisioning, /^const PAYMENT_CALL_DEADLINE_MS = 10_000;$/m);
   assert.match(

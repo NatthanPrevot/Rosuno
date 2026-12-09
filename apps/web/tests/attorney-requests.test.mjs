@@ -888,9 +888,14 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
   // decideTimeChangeAction).
   assert.deepEqual(filesIn("app/attorney/requests/"), [
     "app/attorney/requests/[request]/forms.tsx",
+    // DEV-001: the client's booking materials (a client module) and their
+    // gated actions.
+    "app/attorney/requests/[request]/materials-forms.tsx",
+    "app/attorney/requests/[request]/materials-panel.tsx",
     "app/attorney/requests/[request]/page.tsx",
     "app/attorney/requests/actions.ts",
     "app/attorney/requests/forms.tsx",
+    "app/attorney/requests/materials-actions.ts",
     "app/attorney/requests/page.tsx",
   ]);
   const queue = codeOf(read("app/attorney/requests/page.tsx"));

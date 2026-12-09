@@ -54,9 +54,35 @@ test("PG-1. outside production every crawler is disallowed everywhere; a product
       process.env.ROSUNO_ENVIRONMENT_CLASS = previous;
     }
   }
+  // DEV-001 (essential SEO): a production deployment with a trusted public
+  // origin also names its sitemap; no other environment does.
+  const origin = process.env.ROSUNO_AUTH_PUBLIC_ORIGIN;
+  try {
+    process.env.ROSUNO_AUTH_PUBLIC_ORIGIN = "https://rosuno.example";
+    process.env.ROSUNO_ENVIRONMENT_CLASS = "production";
+    assert.deepEqual(robots(), {
+      rules: { userAgent: "*", allow: "/" },
+      sitemap: "https://rosuno.example/sitemap.xml",
+    });
+    process.env.ROSUNO_ENVIRONMENT_CLASS = "staging";
+    assert.deepEqual(robots(), { rules: { userAgent: "*", disallow: "/" } });
+    process.env.ROSUNO_AUTH_PUBLIC_ORIGIN = "https://rosuno.example/path";
+    process.env.ROSUNO_ENVIRONMENT_CLASS = "production";
+    assert.deepEqual(robots(), { rules: { userAgent: "*", allow: "/" } });
+  } finally {
+    delete process.env.ROSUNO_ENVIRONMENT_CLASS;
+    if (origin === undefined) {
+      delete process.env.ROSUNO_AUTH_PUBLIC_ORIGIN;
+    } else {
+      process.env.ROSUNO_AUTH_PUBLIC_ORIGIN = origin;
+    }
+    if (previous !== undefined) {
+      process.env.ROSUNO_ENVIRONMENT_CLASS = previous;
+    }
+  }
   const source = codeOf(read("app/robots.ts"));
   assert.match(source, /export const dynamic = "force-dynamic";/);
-  assert.doesNotMatch(source, /sitemap|host:|https?:/);
+  assert.doesNotMatch(source, /host:|https?:/);
 });
 
 // The bar is a client component (TSX): transpiled with stand-ins for its

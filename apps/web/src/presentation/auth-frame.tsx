@@ -136,17 +136,17 @@ export function AuthFrame({
   if (aside === null) {
     return (
       <SitePage session="anonymous">
-        <main className="rz-auth l-bgpaper-minh820" data-rz="auth.frame">
+        <div className="rz-auth l-bgpaper-minh820" data-rz="auth.frame">
           <div className="wrap l-pt56-pb80">
             <div className="rz-auth__solo">{children}</div>
           </div>
-        </main>
+        </div>
       </SitePage>
     );
   }
   return (
     <SitePage session="anonymous">
-      <main className="rz-auth l-bgpaper-minh820" data-rz="auth.frame">
+      <div className="rz-auth l-bgpaper-minh820" data-rz="auth.frame">
         <div className="wrap l-pt56-pb80">
           <div className="l-dgrid-cols460-mm0-1fr-g56-aistart-f24738">
             {children}
@@ -170,7 +170,7 @@ export function AuthFrame({
             </aside>
           </div>
         </div>
-      </main>
+      </div>
     </SitePage>
   );
 }

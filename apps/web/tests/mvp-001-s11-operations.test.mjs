@@ -529,6 +529,8 @@ test("S11B-3 the staff home groups its links by area (operations, attorneys, pol
       "clients",
       "referrals",
       "break-glass",
+      // DEV-001: marketplace analytics, with view_operations (listed last).
+      "analytics",
     ],
   );
   assert.deepEqual(await home([["manage_financial_operations"]]), [

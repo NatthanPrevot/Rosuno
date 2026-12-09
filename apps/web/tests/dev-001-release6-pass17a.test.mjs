@@ -77,6 +77,10 @@ const PLAIN_ANCHORS = Object.freeze({
   "app/client/consultations/[consultation]/forms.tsx": 1,
   "app/attorney/practice-areas/forms.tsx": 1,
   "app/staff/verification/practice-areas/forms.tsx": 1,
+  // DEV-001 (booking materials): the client's and the attorney's signed
+  // downloads of a booking's documents and voice memo.
+  "app/client/requests/new/materials-forms.tsx": 1,
+  "app/attorney/requests/[request]/materials-forms.tsx": 1,
   // The appearance preview, opened in a new window.
   "app/staff/appearance/preview-frame.tsx": 1,
   "app/staff/appearance/studio.tsx": 1,
@@ -90,6 +94,9 @@ const PLAIN_ANCHORS = Object.freeze({
   "src/presentation/attorney-profile.tsx": 1,
   // A same-origin image route opened in a new window.
   "src/presentation/document-tile.tsx": 1,
+  // DEV-001 (Add to Calendar): the Google Calendar link, another origin
+  // opened in a new window.
+  "src/presentation/add-to-calendar.tsx": 1,
   // The account was confirmed in another tab: a full navigation on purpose.
   "src/presentation/registration-feedback.tsx": 1,
   // The link itself: its plain-anchor branch and its no-script continue.
@@ -475,7 +482,11 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // DEV-001 release 6 staging fixes (P3) re-pin: the time change's Withdraw
   // time change, the review's Send request, and the attorney's Accept and
   // Decline request (four more) // DEV-001
-  assert.equal(shared, 170);
+  // DEV-001: and the payment methods' Add and Remove (two more).
+  // DEV-001 (booking materials): and the documents' Add document and Open,
+  // the attorney's Record confirmation and Open, and the disclosure switch
+  // (five more).
+  assert.equal(shared, 180);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,
@@ -603,6 +614,8 @@ test("P17A-6. the converted Server Actions answer with their destination (no sam
     }
   }
   assert.deepEqual(redirects, {
+    // DEV-001: and the saved payment methods' hosted setup page.
+    "app/client/payments/methods/actions.ts": ["state.url"],
     "app/client/requests/actions.ts": ["next.url", "state.url"],
     "app/sign-in/actions.ts": ["continued.destination", '"/"'],
   });

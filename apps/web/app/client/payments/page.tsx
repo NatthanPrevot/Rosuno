@@ -11,8 +11,8 @@
 // and each refund as the ledger recorded it. Read-only; nothing here states
 // an entitlement or a settlement. DEV-001: the owner's UI/UX design, the
 // client account's Payments: one calm row per attempt, opening its receipt.
-// The design's saved payment methods have no record, so they are not
-// offered.
+// DEV-001: the design's payment methods open from the Payments page (the
+// provider-held cards the client chose to keep, with consent).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -142,6 +142,12 @@ export default async function ClientPaymentsPage({
             >
               Find an attorney
             </AppLink>
+            <AppLink
+              className="btn btn-line btn-sm l-mt12"
+              href="/client/payments/methods"
+            >
+              Payment methods
+            </AppLink>
           </section>
         ) : (
           <>
@@ -153,6 +159,12 @@ export default async function ClientPaymentsPage({
                     ? "1 payment"
                     : `${count} payments`}
               </p>
+              <AppLink
+                className="btn btn-line btn-sm"
+                href="/client/payments/methods"
+              >
+                Payment methods
+              </AppLink>
             </div>
             <p className="xs subtle l-mt6-mw640">
               {`${PAYMENTS_INTRO} ${TIMES_NOTE}`}

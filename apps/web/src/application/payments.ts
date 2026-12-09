@@ -279,6 +279,9 @@ export type CheckoutInput = {
   readonly currency: string;
   // Unix seconds; within the provider's own bounds.
   readonly expiresAt: number;
+  // DEV-001 (saved card at booking): the provider customer whose saved cards
+  // the hosted page offers; absent or null for a client with no saved card.
+  readonly customerReference?: string | null;
 };
 
 export type RefundInput = {
@@ -446,6 +449,12 @@ export type PaymentRecorder = {
   ) => Promise<RecordOutcome | "unknown">;
   // payment_record_provider_event(...): its answer.
   readonly recordEvent: (event: ProviderEvent) => Promise<EventAnswer>;
+  // DEV-001 (saved card at booking): payment_checkout_customer(job): the
+  // provider customer reference of a client with an active saved card, null
+  // when there is none, or "unknown" when the database did not answer.
+  readonly checkoutCustomer?: (
+    jobId: string,
+  ) => Promise<string | null | "unknown">;
 };
 
 const CONTEXT_OUTCOMES = Object.freeze([
@@ -635,6 +644,16 @@ type Step = (
 ) => Promise<typeof JOB_DONE>;
 
 const checkoutStep: Step = async (context, provider, recorder, job, wiring) => {
+  // DEV-001 (saved card at booking): the hosted page offers the client's
+  // saved cards; an unanswered lookup retries rather than preparing a page
+  // that differs from the one an earlier attempt may have created.
+  const customer =
+    recorder.checkoutCustomer === undefined
+      ? null
+      : await recorder.checkoutCustomer(job.jobId);
+  if (customer === "unknown") {
+    return retry();
+  }
   const created = await provider.createCheckout(
     {
       paymentId: context.paymentId,
@@ -642,6 +661,7 @@ const checkoutStep: Step = async (context, provider, recorder, job, wiring) => {
       amountMinor: context.amountMinor,
       currency: context.currency,
       expiresAt: checkoutExpiryOf(context.checkoutExpiresAt, wiring.clock()),
+      ...(customer === null ? {} : { customerReference: customer }),
     },
     idempotencyKeyFor(context.paymentId, "checkout"),
   );

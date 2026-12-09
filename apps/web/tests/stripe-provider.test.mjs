@@ -1790,3 +1790,81 @@ test("S7-L3-9 (simulated; IMP section 23 outbound idempotency) the job handlers 
     },
   ]);
 });
+
+// DEV-001 (saved card at booking): a client with a saved card is the
+// customer of the hosted page, which offers those cards (always, limited and
+// unspecified redisplay) to choose from; the idempotency key names the
+// customer so a retry never reuses another page's key; nothing else changes.
+test("L3. a booking's hosted page for a client with a saved card names the customer and offers the saved cards", async () => {
+  reset();
+  respondWith(() => [200, SESSION()]);
+  await provider({ environment: environment() }).createCheckout(
+    {
+      paymentId: PAYMENT,
+      requestId: REQUEST,
+      amountMinor: 5225,
+      currency: "USD",
+      expiresAt: 1800000000,
+      customerReference: "cus_l3customer",
+    },
+    idempotencyKeyFor(PAYMENT, "checkout"),
+  );
+  const [request] = fake.requests;
+  assert.equal(request.form.customer, "cus_l3customer");
+  assert.deepEqual(
+    [0, 1, 2].map(
+      (n) =>
+        request.form[
+          `saved_payment_method_options[allow_redisplay_filters][${n}]`
+        ],
+    ),
+    ["always", "limited", "unspecified"],
+  );
+  assert.equal(request.form.mode, "payment");
+  assert.equal(request.form["payment_intent_data[capture_method]"], "manual");
+  assert.equal(
+    request.headers["idempotency-key"],
+    checkoutIdempotencyKey(
+      idempotencyKeyFor(PAYMENT, "checkout"),
+      ["card"],
+      "cus_l3customer",
+    ),
+  );
+  // Without a saved card the page is exactly as before.
+  reset();
+  respondWith(() => [200, SESSION()]);
+  await provider({ environment: environment() }).createCheckout(
+    {
+      paymentId: PAYMENT,
+      requestId: REQUEST,
+      amountMinor: 5225,
+      currency: "USD",
+      expiresAt: 1800000000,
+      customerReference: null,
+    },
+    idempotencyKeyFor(PAYMENT, "checkout"),
+  );
+  assert.equal(fake.requests[0].form.customer, undefined);
+  assert.ok(
+    !Object.keys(fake.requests[0].form).some((key) =>
+      key.startsWith("saved_payment_method_options"),
+    ),
+  );
+  // A malformed customer reference is refused before anything is sent.
+  reset();
+  assert.deepEqual(
+    await provider({ environment: environment() }).createCheckout(
+      {
+        paymentId: PAYMENT,
+        requestId: REQUEST,
+        amountMinor: 5225,
+        currency: "USD",
+        expiresAt: 1800000000,
+        customerReference: "../cus",
+      },
+      idempotencyKeyFor(PAYMENT, "checkout"),
+    ),
+    { kind: "rejected" },
+  );
+  assert.equal(fake.requests.length, 0);
+});

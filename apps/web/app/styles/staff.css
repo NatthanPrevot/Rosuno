@@ -774,7 +774,7 @@
   height: 16px;
 }
 .W.st .st-dc.z {
-  color: var(--faint);
+  color: var(--subtle);
   font-weight: 500;
 }
 .W.st .st-stack {
@@ -1380,7 +1380,7 @@
 }
 .W.st .st-flow li + li::before {
   content: "→";
-  color: var(--faint);
+  color: var(--subtle);
 }
 .W.st .st-acts {
   display: flex;
@@ -1510,7 +1510,7 @@
   font-weight: 700;
 }
 .W.st .st-mxc.no .st-mxm {
-  color: var(--faint);
+  color: var(--subtle);
 }
 .W.st .st-mxc0 {
   font-weight: 500;
@@ -2498,4 +2498,47 @@
   .W.st .rz-credopt {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* DEV-001: business analytics (filters, comparison deltas, daily charts). */
+.W.st .st-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  margin: 0 0 var(--st-gap);
+  font-size: 13px;
+}
+.W.st .st-filters select {
+  min-height: 36px;
+}
+.W.st .st-chart {
+  margin: 0;
+}
+.W.st .st-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+}
+.W.st .st-chart-bar {
+  fill: var(--accent);
+}
+.W.st .st-chart-bar:hover {
+  fill: var(--ink);
+}
+.W.st .st-chart-axis {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.W.st .st-chart-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.W.st .st-chart-text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.W.st .st-delta-up {
+  color: var(--live-ink);
 }

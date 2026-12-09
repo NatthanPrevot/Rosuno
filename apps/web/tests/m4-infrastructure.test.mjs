@@ -866,6 +866,9 @@ const MVP001_STAFF_APP = [
   "app/staff/operations/page.tsx",
   "app/staff/referrals/page.tsx",
   "app/staff/system-health/page.tsx",
+  "app/staff/analytics/business-section.tsx",
+  "app/staff/analytics/page.tsx",
+  "app/staff/analytics/trend-chart.tsx",
   "app/staff/capabilities/[member]/page.tsx",
   "app/staff/capabilities/forms.tsx",
   "app/staff/capabilities/page.tsx",
@@ -931,6 +934,9 @@ const MVP001_STAFF_APP = [
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
   "app/staff/policies/[version]/page.tsx",
+  // DEV-001: the booking materials disclosure switch.
+  "app/staff/policies/disclosure-actions.ts",
+  "app/staff/policies/disclosure-form.tsx",
   "app/staff/policies/forms.tsx",
   "app/staff/policies/page.tsx",
   // DEV-001 release 4 (pass 15b): the settings editor (a client module) and
@@ -946,6 +952,7 @@ const MVP001_STAFF_APP = [
   "app/staff/reviews/actions.ts",
   "app/staff/reviews/forms.tsx",
   "app/staff/reviews/page.tsx",
+  "app/staff/reviews/reported/page.tsx",
   // MVP-001 S11 PS-A6: break-glass access (the request, grants and queue
   // page and the read-only view) and data requests (the queue and one
   // request), each with its forms and its one server action module.

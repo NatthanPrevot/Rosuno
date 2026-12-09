@@ -1124,6 +1124,11 @@ test("12. presentation reaches application state only through application module
     // and the text slot component.
     "react",
     "../../src/application/appearance.ts",
+    // DEV-001: the platform and the site as structured data (production
+    // only; the builders, this deployment's context, and the one block).
+    "../../src/application/structured-data.ts",
+    "../../src/infrastructure/environment/structured-data-context.ts",
+    "../../src/presentation/structured-data.tsx",
     // DEV-001 pass 6: the listed attorneys' published photos (pass 5's
     // public photo read), as on the directory.
     "../../src/application/attorney-photo.ts",

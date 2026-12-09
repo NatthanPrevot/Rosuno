@@ -938,7 +938,7 @@ export default async function AttorneyDashboardPage({
                 className="w-upl"
                 tabIndex={0}
                 role="region"
-                aria-labelledby="dashboard-coming"
+                aria-label="Upcoming consultations, scrollable"
               >
                 {coming.length === 0 ? (
                   <p className="sm muted aw-none">Nothing else booked yet.</p>

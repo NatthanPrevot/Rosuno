@@ -228,7 +228,7 @@
 .rz .btn-ink[aria-disabled="true"] {
   background: var(--paper-2);
   border-color: var(--paper-2);
-  color: var(--faint);
+  color: var(--subtle);
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -868,6 +868,39 @@
 .rz .save.on svg {
   fill: currentColor;
 }
+.rz .save:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* DEV-001 (Saved attorneys): what a refused save says, beside the control. */
+.rz .save-note:empty {
+  display: none;
+}
+.rz .save-note {
+  position: absolute;
+  top: 48px;
+  right: 10px;
+  z-index: 2;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink);
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--line-3),
+    var(--e2);
+}
+.rz .save-note.inline {
+  position: static;
+  max-width: none;
+  padding: 0;
+  margin-left: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
 .acard .portrait {
   cursor: pointer;
 }
@@ -1023,7 +1056,7 @@
 }
 .rz .dopt.off .dl,
 .rz .dopt.off .dv {
-  color: var(--faint);
+  color: var(--subtle);
 }
 .rz .dopt.off .dv {
   font-family: var(--f-body);
@@ -1122,7 +1155,7 @@
   place-items: center;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--faint);
+  color: var(--subtle);
 }
 .rz .cal .d.av {
   color: var(--ink);
@@ -1194,7 +1227,7 @@
 }
 .rz .xtab .go {
   margin-left: auto;
-  color: var(--faint);
+  color: var(--subtle);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -1224,7 +1257,7 @@
 }
 .rz .sit svg {
   align-self: flex-end;
-  color: var(--faint);
+  color: var(--subtle);
   transition:
     transform 0.15s ease,
     color 0.15s ease;
@@ -2483,7 +2516,7 @@
 .rz .fmt button[aria-disabled="true"] {
   background: var(--paper);
   box-shadow: none;
-  color: var(--faint);
+  color: var(--subtle);
   cursor: not-allowed;
 }
 .rz .fmt .rdo {
@@ -3205,7 +3238,7 @@
   border-radius: 12px;
 }
 .rz .mc.out .mn {
-  color: var(--faint);
+  color: var(--subtle);
   font-weight: 500;
 }
 .rz .mc.today .mn {

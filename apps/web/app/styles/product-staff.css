@@ -284,7 +284,7 @@
   color: var(--ink-2);
 }
 .W.st button.btn[aria-disabled="true"] {
-  color: var(--faint);
+  color: var(--subtle);
 }
 
 /* A stacked row (narrow windows and phones) wraps each value instead of cutting it. */
@@ -518,7 +518,7 @@
 }
 .W.st .st-tech > summary::after {
   content: " ▾";
-  color: var(--faint);
+  color: var(--subtle);
 }
 .W.st .st-tech[open] > summary::after {
   content: " ▴";
@@ -695,7 +695,7 @@
   max-width: 420px;
 }
 .W.st button.st-decoff {
-  color: var(--faint);
+  color: var(--subtle);
   background: var(--paper);
   box-shadow: inset 0 0 0 1px var(--line);
   cursor: not-allowed;
@@ -1301,7 +1301,7 @@
 .W.st .st-pol-diffrow .was {
   color: var(--muted);
   text-decoration: line-through;
-  text-decoration-color: var(--faint);
+  text-decoration-color: var(--subtle);
 }
 .W.st .st-pol-this {
   font-weight: 400;
@@ -1784,7 +1784,7 @@
 .W.st .st-cat-toc a {
   color: var(--ink-2);
   text-decoration: underline;
-  text-decoration-color: var(--faint);
+  text-decoration-color: var(--subtle);
   text-underline-offset: 3px;
 }
 .W.st .st-cat-toc a:hover {

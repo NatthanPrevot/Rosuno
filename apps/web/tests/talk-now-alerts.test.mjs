@@ -272,3 +272,27 @@ test("TNA-7. the server check line says when Rosuno cannot reach this browser an
     ),
   );
 });
+
+test("DEV-001: a Talk Now alert never stays on the screen after its Request is decided or the consultation is open", () => {
+  const presence = codeOf(read("app/attorney/presence.tsx"));
+  const alerts = codeOf(read("src/presentation/talk-now-alerts.ts"));
+  // The desktop alert is tracked, closed with the workspace alert and at the
+  // Request's deadline at the latest.
+  assert.match(
+    alerts,
+    /notices = \[\.\.\.notices, \{ id: entry\.id, notice \}\]/,
+  );
+  assert.match(alerts, /export function closeTalkNowNotices\(\)/);
+  assert.match(alerts, /closeNotice\(entry\.id\)/);
+  // Every place the workspace restores the title also closes the alerts.
+  const restores = presence.match(/restoreTitle\(\);/g) ?? [];
+  const closes = presence.match(/closeTalkNowNotices\(\);/g) ?? [];
+  assert.equal(closes.length, restores.length);
+  assert.ok(restores.length >= 3);
+  // The in-page alert leaves when the attorney is in the consultation.
+  assert.match(
+    presence,
+    /pathname\.startsWith\(\s*`\/attorney\/consultations\/\$\{view\.watched\.consultationId\}`/,
+  );
+  assert.match(presence, /if \(inRoom\) \{\s*onDone\(entry\.id\);/);
+});

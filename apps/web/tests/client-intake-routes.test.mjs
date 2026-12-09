@@ -106,6 +106,10 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/notifications/page.tsx",
     "app/client/page.tsx",
     "app/client/payments/[payment]/page.tsx",
+    // DEV-001 (saved payment methods): the cards the client keeps with the provider.
+    "app/client/payments/methods/actions.ts",
+    "app/client/payments/methods/forms.tsx",
+    "app/client/payments/methods/page.tsx",
     "app/client/payments/page.tsx",
     "app/client/privacy/actions.ts",
     "app/client/privacy/forms.tsx",
@@ -114,10 +118,19 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/requests/[request]/page.tsx",
     "app/client/requests/actions.ts",
     "app/client/requests/new/forms.tsx",
+    // DEV-001 (booking materials): the review's documents.
+    "app/client/requests/new/materials-actions.ts",
+    "app/client/requests/new/materials-forms.tsx",
     "app/client/requests/new/page.tsx",
+    "app/client/requests/new/saved-methods-note.tsx",
     "app/client/reviews/actions.ts",
     "app/client/reviews/forms.tsx",
     "app/client/reviews/page.tsx",
+    // DEV-001 (Saved attorneys): the client's saved list, its bookmark
+    // action and control.
+    "app/client/saved/actions.ts",
+    "app/client/saved/page.tsx",
+    "app/client/saved/save-button.tsx",
     // DEV-001 release 6 staging fixes (P4): the client's own time zone
     // actions (a server action module) and chooser (a client module).
     "app/client/settings/actions.ts",
@@ -152,6 +165,10 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/requests/new/forms.tsx",
     "app/client/complaints/forms.tsx",
     "app/client/reviews/forms.tsx",
+    // DEV-001 (Saved attorneys): the bookmark control.
+    "app/client/saved/save-button.tsx",
+    // DEV-001 (saved payment methods): the add and remove forms.
+    "app/client/payments/methods/forms.tsx",
     // MVP-001 S11 PS-A6.
     "app/client/privacy/forms.tsx",
     // DEV-001 pass 10.
@@ -170,8 +187,10 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/consultations/page.tsx",
     "app/client/complaints/page.tsx",
     "app/client/reviews/page.tsx",
+    "app/client/saved/page.tsx",
     "app/client/messages/page.tsx",
     "app/client/payments/page.tsx",
+    "app/client/payments/methods/page.tsx",
     "app/client/privacy/page.tsx",
     "app/client/settings/page.tsx",
     // DEV-001.

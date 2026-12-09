@@ -206,6 +206,27 @@ function chime(): void {
   }
 }
 
+// The desktop alerts still on the screen, by Request, and how long one stays
+// when the Request names no deadline.
+let notices: readonly { readonly id: string; readonly notice: Notification }[] =
+  [];
+const NOTICE_MAX_MS = 300_000;
+
+function closeNotice(id: string): void {
+  const mine = notices.filter((held) => held.id === id);
+  notices = notices.filter((held) => held.id !== id);
+  for (const held of mine) {
+    held.notice.close();
+  }
+}
+
+// Closes every desktop alert this tab raised for a Talk Now Request.
+export function closeTalkNowNotices(): void {
+  for (const held of notices) {
+    closeNotice(held.id);
+  }
+}
+
 function desktopNotification(
   entry: IncomingEntry,
   navigate: (path: string) => void,
@@ -231,6 +252,21 @@ function desktopNotification(
       notice.close();
       navigate(`/attorney/requests/${entry.id}`);
     };
+    // DEV-001: a desktop alert is not left on the screen once the Request is
+    // decided, past its deadline or the attorney is in the consultation: it is
+    // closed with the workspace's own alert and, at the latest, at the
+    // Request's response deadline.
+    notices = [...notices, { id: entry.id, notice }];
+    notice.onclose = () => {
+      notices = notices.filter((held) => held.notice !== notice);
+    };
+    const deadline = entry.decideBy === null ? NaN : Date.parse(entry.decideBy);
+    window.setTimeout(
+      () => closeNotice(entry.id),
+      Number.isFinite(deadline)
+        ? Math.max(deadline - Date.now(), 0)
+        : NOTICE_MAX_MS,
+    );
   } catch {
     // A browser that refuses to show it leaves the title and the chime.
   }

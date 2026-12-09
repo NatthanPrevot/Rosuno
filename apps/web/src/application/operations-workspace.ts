@@ -79,6 +79,15 @@ export type OperationsReads = {
   readonly auditEvent: (eventId: string) => Promise<RowsResult>;
   // staff_operations_summary()
   readonly operationsSummary: () => Promise<RowsResult>;
+  // DEV-001 (20261228020000): staff_marketplace_analytics(p_days)
+  readonly marketplaceAnalytics: (days: number) => Promise<RowsResult>;
+  // DEV-001 (20261229030000): staff_business_analytics(p_days,
+  // p_jurisdiction_id, p_path)
+  readonly businessAnalytics: (
+    days: number,
+    jurisdictionId: string | null,
+    path: string | null,
+  ) => Promise<RowsResult>;
   // staff_referrals(p_offset)
   readonly referrals: (offset: number) => Promise<RowsResult>;
   // staff_referral_counts()
@@ -756,6 +765,422 @@ export async function resolveOperationsDashboard(
     return summary === null
       ? UNAVAILABLE
       : Object.freeze({ status: "ready", summary });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001: marketplace analytics (counts only) over a 7, 30 or 90 day window,
+// with the provider health that the operations summary and the provider
+// settings already report.
+export const ANALYTICS_WINDOWS = Object.freeze([7, 30, 90] as const);
+export type AnalyticsWindow = (typeof ANALYTICS_WINDOWS)[number];
+
+export const ANALYTICS_DIMENSIONS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    requests_by_path: Object.freeze(["instant", "scheduled"]),
+    requests_by_state: Object.freeze([
+      "created",
+      "payment_authorized",
+      "slot_held",
+      "awaiting_attorney",
+      "accepted",
+      "declined",
+      "expired",
+      "cancelled",
+    ]),
+    consultations: Object.freeze([
+      "created",
+      "scheduled",
+      "ready",
+      "live",
+      "completed",
+      "cancelled",
+      "no_show",
+      "technical_failure",
+    ]),
+    payments: Object.freeze([
+      "pending_authorization",
+      "authorized",
+      "failed",
+      "cancelled",
+      "release_pending",
+      "authorization_released",
+      "capture_pending",
+      "captured",
+      "capture_failed",
+      "refund_pending",
+      "partially_refunded",
+      "fully_refunded",
+      "charged_back",
+    ]),
+    reviews: Object.freeze([
+      "submitted",
+      "published",
+      "rejected",
+      "rating_sum",
+      "rating_count",
+    ]),
+    clients_new: Object.freeze(["new"]),
+    attorneys: Object.freeze(["live", "paused"]),
+    saved_attorneys: Object.freeze(["saved"]),
+  });
+
+export function analyticsWindowOf(value: unknown): AnalyticsWindow {
+  const days = Number(Array.isArray(value) ? value[0] : value);
+  return (ANALYTICS_WINDOWS as readonly number[]).includes(days)
+    ? (days as AnalyticsWindow)
+    : 30;
+}
+
+export type MarketplaceAnalytics = Readonly<
+  Record<string, Readonly<Record<string, number>>>
+>;
+
+export function readMarketplaceAnalytics(
+  rows: readonly unknown[] | null,
+): MarketplaceAnalytics | null {
+  if (rows === null) {
+    return null;
+  }
+  const out: Record<string, Record<string, number>> = {};
+  let expected = 0;
+  for (const row of rows) {
+    const f = readExact(row, ["metric", "dimension", "value"]);
+    const metric = f?.get("metric");
+    const dimension = f?.get("dimension");
+    const value = f?.get("value");
+    if (
+      f === null ||
+      typeof metric !== "string" ||
+      typeof dimension !== "string" ||
+      !isCount(value) ||
+      !Object.hasOwn(ANALYTICS_DIMENSIONS, metric)
+    ) {
+      return null;
+    }
+    const list = (out[metric] ??= {});
+    if (ANALYTICS_DIMENSIONS[metric][Object.keys(list).length] !== dimension) {
+      return null;
+    }
+    list[dimension] = value;
+    expected += 1;
+  }
+  const total = Object.values(ANALYTICS_DIMENSIONS).reduce(
+    (n, list) => n + list.length,
+    0,
+  );
+  return expected === total ? Object.freeze(out) : null;
+}
+
+export type MarketplaceAnalyticsView =
+  | {
+      readonly status: "ready";
+      readonly days: AnalyticsWindow;
+      readonly analytics: MarketplaceAnalytics;
+      readonly summary: OperationsSummary;
+      readonly providers: Readonly<Record<ProviderArea, ProviderStatus>>;
+    }
+  | Refusal;
+
+export async function resolveMarketplaceAnalytics(
+  sources: OperationsSources,
+  search: unknown,
+): Promise<MarketplaceAnalyticsView> {
+  try {
+    const staff = await context(sources, OPERATIONS_CAPABILITY, "global");
+    if (!("reads" in staff)) {
+      return staff;
+    }
+    const days = analyticsWindowOf(
+      search !== null && typeof search === "object"
+        ? (search as Record<string, unknown>).days
+        : undefined,
+    );
+    const analytics = readMarketplaceAnalytics(
+      rowsOf(await attempt(() => staff.reads.marketplaceAnalytics(days))),
+    );
+    const summary = readOperationsSummary(
+      rowsOf(await attempt(() => staff.reads.operationsSummary())),
+    );
+    if (analytics === null || summary === null) {
+      return UNAVAILABLE;
+    }
+    const reported = sources.providers();
+    const providers = Object.freeze(
+      Object.fromEntries(
+        PROVIDER_AREAS.map((area) => [
+          area,
+          reported[area] === "configured" ? "configured" : "not_configured",
+        ]),
+      ),
+    ) as Readonly<Record<ProviderArea, ProviderStatus>>;
+    return Object.freeze({
+      status: "ready",
+      days,
+      analytics,
+      summary,
+      providers,
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001 (20261229030000): business analytics. Rows are
+// (section, period, dimension, detail, value); every row is checked and a
+// single unexpected row makes the whole read unavailable.
+export const BUSINESS_PATHS = Object.freeze(["instant", "scheduled"] as const);
+export type BusinessPath = (typeof BUSINESS_PATHS)[number];
+
+const BUSINESS_COUNTS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    requests: Object.freeze([
+      "total",
+      "accepted",
+      "declined",
+      "expired",
+      "cancelled",
+    ]),
+    funnel: Object.freeze(["requested", "authorized", "accepted", "completed"]),
+    retention: Object.freeze(["clients", "returning"]),
+    attorneys: Object.freeze(["accepting"]),
+  });
+const BUSINESS_FINANCE = Object.freeze([
+  "finance_captured",
+  "finance_platform_fee",
+  "finance_refunded",
+  "finance_payments",
+] as const);
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const CURRENCY = /^[A-Z]{3}$/;
+
+export type BusinessPeriod = Readonly<Record<string, number>>;
+export type TrendPoint = Readonly<{ date: string; value: number }>;
+export type BusinessAnalytics = Readonly<{
+  // section -> { current, previous } -> dimension -> count
+  sections: Readonly<
+    Record<
+      string,
+      Readonly<{ current: BusinessPeriod; previous: BusinessPeriod }>
+    >
+  >;
+  requestsTrend: readonly TrendPoint[];
+  completedTrend: readonly TrendPoint[];
+  byJurisdiction: readonly Readonly<{
+    id: string;
+    name: string;
+    value: number;
+  }>[];
+  jurisdictionOptions: readonly Readonly<{ id: string; name: string }>[];
+  // null: the caller reads no financial figures. Otherwise per currency.
+  finance: Readonly<
+    Record<
+      string,
+      Readonly<{
+        current: Readonly<Record<string, number>>;
+        previous: Readonly<Record<string, number>>;
+        trend: readonly TrendPoint[];
+      }>
+    >
+  > | null;
+}>;
+
+export function readBusinessAnalytics(
+  rows: readonly unknown[] | null,
+  days: number,
+): BusinessAnalytics | null {
+  if (rows === null || rows.length > 2_000) {
+    return null;
+  }
+  const sections: Record<
+    string,
+    { current: Record<string, number>; previous: Record<string, number> }
+  > = {};
+  for (const name of Object.keys(BUSINESS_COUNTS)) {
+    sections[name] = { current: {}, previous: {} };
+  }
+  const requestsTrend: TrendPoint[] = [];
+  const completedTrend: TrendPoint[] = [];
+  const byJurisdiction: { id: string; name: string; value: number }[] = [];
+  const jurisdictionOptions: { id: string; name: string }[] = [];
+  const finance: Record<
+    string,
+    {
+      current: Record<string, number>;
+      previous: Record<string, number>;
+      trend: TrendPoint[];
+    }
+  > = {};
+  let financeSeen = false;
+  for (const row of rows) {
+    const f = readExact(row, [
+      "section",
+      "period",
+      "dimension",
+      "detail",
+      "value",
+    ]);
+    const section = f?.get("section");
+    const period = f?.get("period");
+    const dimension = f?.get("dimension");
+    const detail = f?.get("detail");
+    const value = f?.get("value");
+    if (
+      f === null ||
+      typeof section !== "string" ||
+      typeof period !== "string" ||
+      typeof dimension !== "string" ||
+      !(detail === null || typeof detail === "string") ||
+      !isCount(value)
+    ) {
+      return null;
+    }
+    if (Object.hasOwn(BUSINESS_COUNTS, section)) {
+      if (
+        (period !== "current" && period !== "previous") ||
+        detail !== null ||
+        !BUSINESS_COUNTS[section].includes(dimension)
+      ) {
+        return null;
+      }
+      sections[section][period][dimension] = value;
+    } else if (section === "trend_requests" || section === "trend_completed") {
+      if (period !== "trend" || detail !== null || !ISO_DAY.test(dimension)) {
+        return null;
+      }
+      (section === "trend_requests" ? requestsTrend : completedTrend).push({
+        date: dimension,
+        value,
+      });
+    } else if (section === "by_jurisdiction") {
+      if (
+        period !== "current" ||
+        !isUuid(dimension) ||
+        typeof detail !== "string" ||
+        detail.length === 0 ||
+        detail.length > 200
+      ) {
+        return null;
+      }
+      byJurisdiction.push({ id: dimension, name: detail, value });
+    } else if (section === "jurisdiction_option") {
+      if (
+        period !== "now" ||
+        !isUuid(dimension) ||
+        typeof detail !== "string" ||
+        detail.length === 0 ||
+        detail.length > 200
+      ) {
+        return null;
+      }
+      jurisdictionOptions.push({ id: dimension, name: detail });
+    } else if (section === "trend_captured") {
+      if (
+        period !== "trend" ||
+        !CURRENCY.test(dimension) ||
+        typeof detail !== "string" ||
+        !ISO_DAY.test(detail)
+      ) {
+        return null;
+      }
+      financeSeen = true;
+      (finance[dimension] ??= {
+        current: {},
+        previous: {},
+        trend: [],
+      }).trend.push({ date: detail, value });
+    } else if ((BUSINESS_FINANCE as readonly string[]).includes(section)) {
+      if (
+        (period !== "current" && period !== "previous") ||
+        detail !== null ||
+        !CURRENCY.test(dimension)
+      ) {
+        return null;
+      }
+      financeSeen = true;
+      (finance[dimension] ??= { current: {}, previous: {}, trend: [] })[period][
+        section.slice("finance_".length)
+      ] = value;
+    } else {
+      return null;
+    }
+  }
+  // The counted sections come whole or the read is refused: every dimension
+  // for both periods, and one trend point per day of the window.
+  for (const [name, list] of Object.entries(BUSINESS_COUNTS)) {
+    for (const period of ["current", "previous"] as const) {
+      if (Object.keys(sections[name][period]).length !== list.length) {
+        return null;
+      }
+    }
+  }
+  if (requestsTrend.length !== days || completedTrend.length !== days) {
+    return null;
+  }
+  return Object.freeze({
+    sections: Object.freeze(sections),
+    requestsTrend: Object.freeze(requestsTrend),
+    completedTrend: Object.freeze(completedTrend),
+    byJurisdiction: Object.freeze(byJurisdiction),
+    jurisdictionOptions: Object.freeze(jurisdictionOptions),
+    finance: financeSeen ? Object.freeze(finance) : null,
+  });
+}
+
+export type BusinessAnalyticsView =
+  | {
+      readonly status: "ready";
+      readonly days: AnalyticsWindow;
+      readonly jurisdictionId: string | null;
+      readonly path: BusinessPath | null;
+      readonly analytics: BusinessAnalytics;
+    }
+  | Refusal;
+
+export async function resolveBusinessAnalytics(
+  sources: OperationsSources,
+  search: unknown,
+): Promise<BusinessAnalyticsView> {
+  try {
+    const staff = await context(sources, OPERATIONS_CAPABILITY, "global");
+    if (!("reads" in staff)) {
+      return staff;
+    }
+    const query =
+      search !== null && typeof search === "object"
+        ? (search as Record<string, unknown>)
+        : {};
+    const days = analyticsWindowOf(query.days);
+    const rawJurisdiction = single(query.jurisdiction);
+    const jurisdictionId =
+      rawJurisdiction !== null && isUuid(rawJurisdiction.toLowerCase())
+        ? rawJurisdiction.toLowerCase()
+        : null;
+    const rawPath = single(query.path);
+    const path =
+      rawPath !== null &&
+      (BUSINESS_PATHS as readonly string[]).includes(rawPath)
+        ? (rawPath as BusinessPath)
+        : null;
+    const analytics = readBusinessAnalytics(
+      rowsOf(
+        await attempt(() =>
+          staff.reads.businessAnalytics(days, jurisdictionId, path),
+        ),
+      ),
+      days,
+    );
+    if (analytics === null) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      days,
+      jurisdictionId,
+      path,
+      analytics,
+    });
   } catch {
     return UNAVAILABLE;
   }

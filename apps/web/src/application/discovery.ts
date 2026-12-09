@@ -293,7 +293,7 @@ export type FilterOption = {
   readonly name: string;
 };
 
-function isText(value: unknown, max: number): value is string {
+export function isText(value: unknown, max: number): value is string {
   return (
     typeof value === "string" &&
     value.trim() !== "" &&
@@ -311,7 +311,7 @@ function isLongText(value: unknown, max: number): value is string {
   );
 }
 
-function isYears(value: unknown): value is number | null {
+export function isYears(value: unknown): value is number | null {
   return (
     value === null ||
     (Number.isSafeInteger(value) &&
@@ -320,7 +320,7 @@ function isYears(value: unknown): value is number | null {
   );
 }
 
-function isNameList(value: unknown, max: number): value is string[] {
+export function isNameList(value: unknown, max: number): value is string[] {
   return (
     Array.isArray(value) &&
     value.length <= max &&
@@ -879,7 +879,7 @@ async function directoryPage(
   return { entries: Object.freeze(entries) };
 }
 
-async function offerOptionsOf(
+export async function offerOptionsOf(
   reads: DiscoveryReads,
   jurisdictionId: string,
 ): Promise<OfferOptions | null> {
@@ -913,7 +913,7 @@ function refinementsOffered(
   );
 }
 
-async function cardDetailsOf(
+export async function cardDetailsOf(
   reads: DiscoveryReads,
   jurisdictionId: string,
   attorneyIds: readonly string[],
@@ -952,7 +952,7 @@ async function cardDetailsOf(
 // available now with their Talk Now lengths (one public read each, in
 // parallel); a length read that fails leaves that card's lengths unread
 // (null), never invented.
-async function withTalkLengths(
+export async function withTalkLengths(
   reads: DiscoveryReads,
   jurisdictionId: string,
   entries: readonly {
@@ -1006,7 +1006,7 @@ function readCardRating(
   return Object.freeze({ attorneyId, count: count as number, average });
 }
 
-async function cardRatingsOf(
+export async function cardRatingsOf(
   reads: DiscoveryReads,
   jurisdictionId: string,
   attorneyIds: readonly string[],
@@ -1609,20 +1609,31 @@ export async function resolveAttorneyProfileForLink(
   attorneyId: unknown,
   jurisdiction: QueryValue,
 ): Promise<ProfileView> {
-  const view = await resolveAttorneyProfile(sources, attorneyId, jurisdiction);
-  if (
-    view.status !== "ready" ||
-    view.jurisdictionId !== null ||
-    view.profile.jurisdictions.length !== 1
-  ) {
-    return view;
+  // DEV-001: no jurisdiction named and exactly one listed: the profile read
+  // alone says so, and that jurisdiction's profile is then read in full,
+  // instead of the full read being done twice (once without the jurisdiction).
+  try {
+    const head = await profileHeadOf(sources, attorneyId, jurisdiction);
+    if ("status" in head) {
+      return head;
+    }
+    if (
+      head.jurisdictionId !== null ||
+      head.profile.jurisdictions.length !== 1
+    ) {
+      return await profileTailOf(head.reads, head.profile, head.jurisdictionId);
+    }
+    const only = await resolveAttorneyProfile(
+      sources,
+      attorneyId,
+      head.profile.jurisdictions[0].id,
+    );
+    return only.status === "ready"
+      ? only
+      : await profileTailOf(head.reads, head.profile, null);
+  } catch {
+    return UNAVAILABLE_VIEW;
   }
-  const only = await resolveAttorneyProfile(
-    sources,
-    attorneyId,
-    view.profile.jurisdictions[0].id,
-  );
-  return only.status === "ready" ? only : view;
 }
 
 const NOT_FOUND = Object.freeze({ status: "not-found" } as const);
@@ -1649,38 +1660,90 @@ export async function resolveAttorneyProfile(
   jurisdiction: QueryValue,
 ): Promise<ProfileView> {
   try {
-    const value = single(jurisdiction);
-    const jurisdictionId =
-      value === undefined || value === "" ? null : isUuid(value) ? value : "";
-    if (!isUuid(attorneyId) || jurisdictionId === "") {
-      return NOT_FOUND;
+    const head = await profileHeadOf(sources, attorneyId, jurisdiction);
+    return "status" in head
+      ? head
+      : await profileTailOf(head.reads, head.profile, head.jurisdictionId);
+  } catch {
+    return UNAVAILABLE_VIEW;
+  }
+}
+
+type ProfileHead =
+  | {
+      readonly reads: DiscoveryReads;
+      readonly profile: AttorneyProfile;
+      readonly jurisdictionId: string | null;
     }
-    const reads = await portFrom(sources.reads);
-    if (reads === null) {
-      return UNAVAILABLE_VIEW;
-    }
-    const rows = rowsOf(
-      await attempt(() => reads.profile(attorneyId, jurisdictionId)),
-    );
-    if (rows === null || rows.length > 1) {
-      return UNAVAILABLE_VIEW;
-    }
-    if (rows.length === 0) {
-      return NOT_FOUND;
-    }
-    const profile = readProfileRow(rows[0]);
-    if (
-      profile === null ||
-      profile.attorneyId !== attorneyId ||
-      (jurisdictionId !== null &&
-        !profile.jurisdictions.some((j) => j.id === jurisdictionId)) ||
-      (jurisdictionId === null && profile.windows.length > 0)
-    ) {
-      return UNAVAILABLE_VIEW;
-    }
-    const offerRows = rowsOf(
-      await attempt(() => reads.offers(attorneyId, jurisdictionId)),
-    );
+  | { readonly status: "not-found" | "unavailable" };
+
+// The profile read alone, judged: the attorney's profile (in the named
+// jurisdiction when one is named) or the not-found / unavailable answer.
+async function profileHeadOf(
+  sources: Pick<DiscoverySources, "reads">,
+  attorneyId: unknown,
+  jurisdiction: QueryValue,
+): Promise<ProfileHead> {
+  const value = single(jurisdiction);
+  const jurisdictionId =
+    value === undefined || value === "" ? null : isUuid(value) ? value : "";
+  if (!isUuid(attorneyId) || jurisdictionId === "") {
+    return NOT_FOUND;
+  }
+  const reads = await portFrom(sources.reads);
+  if (reads === null) {
+    return UNAVAILABLE_VIEW;
+  }
+  const rows = rowsOf(
+    await attempt(() => reads.profile(attorneyId, jurisdictionId)),
+  );
+  if (rows === null || rows.length > 1) {
+    return UNAVAILABLE_VIEW;
+  }
+  if (rows.length === 0) {
+    return NOT_FOUND;
+  }
+  const profile = readProfileRow(rows[0]);
+  if (
+    profile === null ||
+    profile.attorneyId !== attorneyId ||
+    (jurisdictionId !== null &&
+      !profile.jurisdictions.some((j) => j.id === jurisdictionId)) ||
+    (jurisdictionId === null && profile.windows.length > 0)
+  ) {
+    return UNAVAILABLE_VIEW;
+  }
+  return { reads, profile, jurisdictionId };
+}
+
+async function profileTailOf(
+  reads: DiscoveryReads,
+  profile: AttorneyProfile,
+  jurisdictionId: string | null,
+): Promise<ProfileView> {
+  const attorneyId = profile.attorneyId;
+  try {
+    // DEV-001: the profile's independent reads (offers, practice areas, the
+    // jurisdiction's lengths and types, the attorney's first bookable start,
+    // the Talk Now lengths and the hold period) depend only on the attorney
+    // and the jurisdiction, so they are asked together, not one after another
+    // (about six round trips became one). Each answer is judged exactly as
+    // before; only the offers are required.
+    const areaRead = reads.practiceAreas;
+    const [offerRows, areaRows, jurisdictionReads] = await Promise.all([
+      attempt(() => reads.offers(attorneyId, jurisdictionId)).then(rowsOf),
+      jurisdictionId !== null && areaRead !== undefined
+        ? attempt(() => areaRead(attorneyId, jurisdictionId)).then(rowsOf)
+        : Promise.resolve(undefined),
+      jurisdictionId === null
+        ? Promise.resolve(null)
+        : Promise.all([
+            offerOptionsOf(reads, jurisdictionId),
+            cardDetailsOf(reads, jurisdictionId, [attorneyId]),
+            talkLengthsOf(reads, attorneyId, jurisdictionId),
+            holdPeriodOf(reads, jurisdictionId),
+          ]),
+    ]);
     if (offerRows === null || offerRows.length > MAX_PUBLIC_OFFERS) {
       return UNAVAILABLE_VIEW;
     }
@@ -1696,11 +1759,7 @@ export async function resolveAttorneyProfile(
       return UNAVAILABLE_VIEW;
     }
     let areaDetails: readonly AreaDetail[] = Object.freeze([]);
-    const areaRead = reads.practiceAreas;
-    if (jurisdictionId !== null && areaRead !== undefined) {
-      const areaRows = rowsOf(
-        await attempt(() => areaRead(attorneyId, jurisdictionId)),
-      );
+    if (areaRows !== undefined) {
       const details =
         areaRows === null || areaRows.length > MAX_AREA_DETAILS
           ? null
@@ -1709,21 +1768,12 @@ export async function resolveAttorneyProfile(
     }
     // DEV-001 release 6 (pass 17b): the jurisdiction's lengths and types and
     // the attorney's first bookable start there (the card's own read).
-    let options: OfferOptions | null = null;
-    let nextStart: string | null = null;
-    let talkLengths: readonly TalkLength[] | null = null;
-    let holdPeriod: HoldPeriod | null = null;
-    if (jurisdictionId !== null) {
-      options = await offerOptionsOf(reads, jurisdictionId);
-      nextStart =
-        (await cardDetailsOf(reads, jurisdictionId, [attorneyId])).get(
-          attorneyId,
-        )?.nextWindowStart ?? null;
-      [talkLengths, holdPeriod] = await Promise.all([
-        talkLengthsOf(reads, attorneyId, jurisdictionId),
-        holdPeriodOf(reads, jurisdictionId),
-      ]);
-    }
+    const options: OfferOptions | null = jurisdictionReads?.[0] ?? null;
+    const nextStart: string | null =
+      jurisdictionReads?.[1].get(attorneyId)?.nextWindowStart ?? null;
+    const talkLengths: readonly TalkLength[] | null =
+      jurisdictionReads?.[2] ?? null;
+    const holdPeriod: HoldPeriod | null = jurisdictionReads?.[3] ?? null;
     return Object.freeze({
       status: "ready",
       profile,
@@ -2335,3 +2385,59 @@ export async function resolveIntakeReferrals(
 }
 
 export { selectionPath };
+
+// ---------------------------------------------------------------------------
+// DEV-001: the listed attorneys' public profile paths (the sitemap)
+// ---------------------------------------------------------------------------
+
+export const SITEMAP_MAX_PAGES = 5;
+export const SITEMAP_MAX_PATHS = 1000;
+
+// Every listed attorney's public profile path, one per attorney and
+// jurisdiction, in directory order, read through the same public directory
+// reads the page uses (so exactly the attorneys the directory lists, no
+// more). At most five pages of each jurisdiction and 1000 paths are read; a
+// read that cannot be completed ends the list there, never invents a path.
+export async function resolveListedProfilePaths(
+  sources: Pick<DiscoverySources, "reads">,
+): Promise<readonly string[]> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return Object.freeze([]);
+    }
+    const catalog = await filtersOf(reads);
+    if (catalog === null) {
+      return Object.freeze([]);
+    }
+    const paths: string[] = [];
+    for (const jurisdiction of catalog.jurisdictions) {
+      for (let page = 1; page <= SITEMAP_MAX_PAGES; page += 1) {
+        const read = await directoryPage(reads, {
+          jurisdictionId: jurisdiction.id,
+          practiceAreaId: null,
+          availability: "any",
+          page,
+          refinements: NO_REFINEMENTS,
+        });
+        if (read === null) {
+          break;
+        }
+        for (const entry of read.entries) {
+          paths.push(
+            `/attorneys/${entry.attorneyId}?jurisdiction=${jurisdiction.id}`,
+          );
+        }
+        if (read.entries.length < DIRECTORY_PAGE_SIZE) {
+          break;
+        }
+      }
+      if (paths.length >= SITEMAP_MAX_PATHS) {
+        break;
+      }
+    }
+    return Object.freeze(paths.slice(0, SITEMAP_MAX_PATHS));
+  } catch {
+    return Object.freeze([]);
+  }
+}

@@ -133,6 +133,10 @@ type AttorneyCardProps = {
   // DEV-001 release 6 (pass 18a): the attorney's own preview draws a photo
   // chosen but not saved yet (a private canvas) in place of the portrait.
   readonly portrait?: ReactNode;
+  // DEV-001 (Saved attorneys): the bookmark control for a signed-in client
+  // (or a sign-in link for a visitor), drawn in the portrait's corner; none
+  // in the attorney's own preview.
+  readonly bookmark?: ReactNode;
 };
 
 // The practice area a card names: the list's filtered legal issue when the
@@ -309,6 +313,7 @@ export function AttorneyCard({
   focus = null,
   interactive = true,
   portrait: chosen = null,
+  bookmark = null,
 }: AttorneyCardProps) {
   const area = cardAreaOf(entry.practiceAreas, filteredArea);
   const focusLine = cardFocusOf(area, focus ?? details?.focus ?? null);
@@ -358,6 +363,7 @@ export function AttorneyCard({
       data-rz="directory.card"
       aria-label={entry.displayName}
     >
+      {interactive ? bookmark : null}
       {interactive ? (
         <AppLink
           className="portrait rz-portrait"

@@ -10,11 +10,19 @@
 import type { MetadataRoute } from "next";
 
 import { readEnvironmentConfiguration } from "../src/infrastructure/environment/environment-configuration.ts";
+import { configuredPublicOrigin } from "../src/infrastructure/environment/public-origin.ts";
 
 export const dynamic = "force-dynamic";
 
 export default function robots(): MetadataRoute.Robots {
-  return readEnvironmentConfiguration().configuredClass === "production"
-    ? { rules: { userAgent: "*", allow: "/" } }
-    : { rules: { userAgent: "*", disallow: "/" } };
+  if (readEnvironmentConfiguration().configuredClass !== "production") {
+    return { rules: { userAgent: "*", disallow: "/" } };
+  }
+  const origin = configuredPublicOrigin();
+  return {
+    rules: { userAgent: "*", allow: "/" },
+    ...(origin === null
+      ? {}
+      : { sitemap: new URL("/sitemap.xml", origin).toString() }),
+  };
 }

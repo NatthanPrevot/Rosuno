@@ -30,13 +30,13 @@ import {
   directoryPathOf,
   profileContextOf,
   profileSelectionOf,
-  resolveAttorneyProfileForLink,
   selectionFields,
 } from "../../../../src/application/discovery.ts";
+import { ShareProfile } from "../../../../src/presentation/share-profile.tsx";
+import { readProfileForLink } from "./profile-read.ts";
 import { resolvePublicReviews } from "../../../../src/application/reviews.ts";
 import { slotInstantOf } from "../../../../src/application/sign-in-continuation.ts";
 import { PUBLIC_REVIEW_SOURCES } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
-import { DISCOVERY_SOURCES } from "../../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import {
@@ -109,6 +109,7 @@ export async function ProfileScreen({
   close,
   unavailable,
   before,
+  bookmark,
 }: {
   readonly attorney: string;
   readonly query: ProfileQuery;
@@ -122,15 +123,20 @@ export async function ProfileScreen({
   // What the page draws above the profile (its breadcrumb), with the
   // attorney's name and the directory the profile was opened from.
   readonly before?: (name: string, directoryHref: string) => ReactNode;
+  // DEV-001 (Saved attorneys): the Save control for the attorney in the
+  // jurisdiction the profile shows, drawn by the caller that knows who is
+  // looking (a client, a visitor to sign in, or nobody).
+  readonly bookmark?: (
+    attorneyId: string,
+    jurisdictionId: string,
+    name: string,
+    path: string,
+  ) => ReactNode;
 }) {
   const { jurisdiction, ...seen } = query;
   // DEV-001 release 6 staging fixes (L1): a direct link resolves to the
   // attorney's one listed jurisdiction.
-  const view = await resolveAttorneyProfileForLink(
-    DISCOVERY_SOURCES,
-    attorney,
-    jurisdiction,
-  );
+  const view = await readProfileForLink(attorney, jurisdiction);
   if (view.status === "not-found") {
     notFound();
   }
@@ -228,6 +234,29 @@ export async function ProfileScreen({
         frame={frame}
         titleId={frame === "modal" ? "profile-dialog-title" : "profile-title"}
         title={title(name)}
+        share={
+          jurisdictionId === null ? null : (
+            <ShareProfile
+              path={`/attorneys/${attorney}?jurisdiction=${jurisdictionId}`}
+              name={name}
+              text={
+                profile.practiceAreas[0] === undefined
+                  ? `${name} on Rosuno`
+                  : `${name}, ${profile.practiceAreas[0]} attorney on Rosuno`
+              }
+            />
+          )
+        }
+        bookmark={
+          bookmark === undefined || jurisdictionId === null
+            ? null
+            : bookmark(
+                attorney,
+                jurisdictionId,
+                name,
+                `/attorneys/${attorney}?jurisdiction=${jurisdictionId}`,
+              )
+        }
         content={{
           name,
           headline: profile.headline,

@@ -54,6 +54,12 @@ import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/i
 import { AppLink } from "../../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
+import { configuredPublicOrigin } from "../../../../src/infrastructure/environment/public-origin.ts";
+import { attorneyProfileData } from "../../../../src/application/structured-data.ts";
+import { structuredDataContext } from "../../../../src/infrastructure/environment/structured-data-context.ts";
+import { StructuredData } from "../../../../src/presentation/structured-data.tsx";
+import { readProfileForLink } from "./profile-read.ts";
+import { bookmarksFor } from "../../../saved-bookmarks.tsx";
 import { siteSessionFor } from "../../../site-session.ts";
 import {
   ProfileScreen,
@@ -61,9 +67,39 @@ import {
   type ProfileQuery,
 } from "./profile-screen.tsx";
 
-export const metadata: Metadata = {
-  title: "Attorney profile",
-};
+// The tab, history, bookmarks and link previews name the attorney (their
+// public name, first practice area and headline, as the profile shows them);
+// anything not readable keeps the generic title.
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  readonly params: Promise<{ readonly attorney: string }>;
+  readonly searchParams: Promise<ProfileQuery>;
+}): Promise<Metadata> {
+  const { attorney } = await params;
+  const { jurisdiction } = await searchParams;
+  const view = await readProfileForLink(attorney, jurisdiction);
+  if (view.status !== "ready") {
+    return { title: "Attorney profile" };
+  }
+  const { displayName, practiceAreas, headline } = view.profile;
+  const area = practiceAreas[0] ?? null;
+  const title = area === null ? displayName : `${displayName} · ${area}`;
+  const description =
+    headline ?? `Book a video or audio consultation with ${displayName}.`;
+  const canonical =
+    view.jurisdictionId === null
+      ? `/attorneys/${attorney}`
+      : `/attorneys/${attorney}?jurisdiction=${view.jurisdictionId}`;
+  return {
+    metadataBase: configuredPublicOrigin() ?? undefined,
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: { title, description, url: canonical, type: "profile" },
+  };
+}
 
 export default async function AttorneyProfilePage({
   params,
@@ -78,13 +114,33 @@ export default async function AttorneyProfilePage({
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   // DEV-001 pass 15c: a staff member's header offers the staff workspace.
   const session = await siteSessionFor(shell);
+  const bookmarks = await bookmarksFor(shell);
+  // DEV-001: factual structured data from the same single profile read the
+  // metadata and the screen draw from (production only).
+  const read = await readProfileForLink(attorney, query.jurisdiction);
+  const structured =
+    read.status === "ready"
+      ? attorneyProfileData(structuredDataContext(), {
+          displayName: read.profile.displayName,
+          practiceAreas: read.profile.practiceAreas,
+          headline: read.profile.headline,
+          path:
+            read.jurisdictionId === null
+              ? `/attorneys/${attorney}`
+              : `/attorneys/${attorney}?jurisdiction=${read.jurisdictionId}`,
+        })
+      : null;
   return (
     <SitePage session={session} signOut={signOut}>
+      <StructuredData data={structured} />
       <section className="wrap pg l-pt28 rz-section-end rz-profile">
         <ProfileScreen
           attorney={attorney}
           query={query}
           frame="page"
+          bookmark={(attorneyId, jurisdictionId, name, path) =>
+            bookmarks("profile", attorneyId, jurisdictionId, name, path)
+          }
           before={(name, directoryHref) => (
             <nav className="crumbs" aria-label="Breadcrumb">
               <AppLink href="/">Home</AppLink>
