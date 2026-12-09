@@ -973,7 +973,8 @@ export default async function RequestReviewPage({
                       </div>
                       <span className="xs subtle">
                         {QUOTE_NOTE} The price is held for{" "}
-                        {validityText(heldSeconds(quote.validitySeconds))} after you confirm.
+                        {validityText(heldSeconds(quote.validitySeconds))} after
+                        you confirm.
                       </span>
                       <span className="xs subtle">
                         <LocalZoneLabel named />. {SERVER_TIME_DECIDES_NOTE}
