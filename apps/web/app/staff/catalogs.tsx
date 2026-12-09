@@ -46,7 +46,7 @@ import {
   READINESS_NOTES,
   relationWords,
 } from "../../src/presentation/catalog-labels.ts";
-import { Alert } from "../../src/presentation/design-system.tsx";
+import { Disclosure, Alert } from "../../src/presentation/design-system.tsx";
 import { DEVELOPMENT_TEST_POLICIES } from "../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
 import { RecordedNotice } from "../../src/presentation/recorded-notice.tsx";
@@ -175,7 +175,35 @@ const DIRECTORY_COLUMNS = [
   "Attorneys",
 ] as const;
 
+// A jurisdiction nobody has started on (still unsupported, no attorney) is
+// folded away, so the list leads with the places the marketplace is working on.
+const started = (row: JurisdictionOverview): boolean =>
+  row.state !== "unsupported" || row.licensedAttorneys > 0;
+
 export function DirectoryTable({
+  rows,
+  filtered,
+}: {
+  readonly rows: readonly JurisdictionOverview[];
+  readonly filtered: boolean;
+}) {
+  const active = filtered ? rows : rows.filter(started);
+  const idle = filtered ? [] : rows.filter((row) => !started(row));
+  return (
+    <>
+      <DirectoryRows rows={active} filtered={filtered} />
+      {idle.length === 0 ? null : (
+        <Disclosure
+          summary={`${idle.length} ${idle.length === 1 ? "jurisdiction" : "jurisdictions"} not started`}
+        >
+          <DirectoryRows rows={idle} filtered={true} />
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+function DirectoryRows({
   rows,
   filtered,
 }: {
@@ -195,7 +223,7 @@ export function DirectoryTable({
             title={
               filtered
                 ? "No jurisdiction matches these filters."
-                : "There are no jurisdictions you can read yet."
+                : "No jurisdiction is started yet. Open one below to begin."
             }
           />
         ) : null}
@@ -224,12 +252,12 @@ export function DirectoryTable({
               </Cell>
               <Cell label="Launch gates">
                 {row.requiredGates === 0
-                  ? "None defined"
+                  ? "—"
                   : `${row.passedGates} of ${row.requiredGates} passed`}
               </Cell>
               <Cell label="Attorneys">
                 {row.licensedAttorneys === 0
-                  ? "None yet"
+                  ? "—"
                   : `${row.approvedAttorneys} approved of ${row.licensedAttorneys}`}
               </Cell>
             </ListRow>

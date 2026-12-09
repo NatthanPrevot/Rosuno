@@ -97,8 +97,8 @@ export default async function FinancePaymentsPage({
         );
   return (
     <StaffFrame
-      title="Finance"
-      subtitle="Payments as Rosuno records them, with their ledger and reconciliation."
+      title="Payments"
+      subtitle="Every payment, its ledger and its reconciliation."
       lead={<p>{FINANCE_INTRO}</p>}
       local
     >
