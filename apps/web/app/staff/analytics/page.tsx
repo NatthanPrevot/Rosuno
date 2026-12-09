@@ -17,6 +17,7 @@ import {
   ANALYTICS_DIMENSIONS,
   ANALYTICS_WINDOWS,
   PROVIDER_AREAS,
+  resolveBusinessAnalytics,
   resolveMarketplaceAnalytics,
 } from "../../../src/application/operations-workspace.ts";
 import { OPERATIONS_WORKSPACE_SOURCES } from "../../../src/infrastructure/staff/operations-adapter.ts";
@@ -37,6 +38,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { BusinessSection } from "./business-section.tsx";
 
 export const metadata: Metadata = {
   title: "Marketplace analytics",
@@ -71,6 +73,12 @@ export default async function MarketplaceAnalyticsPage({
     return refusalPage(view, "/staff/analytics", "Marketplace analytics");
   }
   const { analytics, summary, providers, days } = view;
+  // The business figures are a second, independent read: when it is
+  // unavailable the rest of the page still shows.
+  const business = await resolveBusinessAnalytics(
+    OPERATIONS_WORKSPACE_SOURCES,
+    await searchParams,
+  );
   const at = (metric: string, dimension: string) =>
     analytics[metric]?.[dimension] ?? 0;
   const requests = Object.values(analytics.requests_by_path).reduce(
@@ -120,6 +128,22 @@ export default async function MarketplaceAnalyticsPage({
         </p>
       }
     >
+      {business.status === "ready" ? (
+        <BusinessSection
+          analytics={business.analytics}
+          filters={{
+            days: business.days,
+            jurisdictionId: business.jurisdictionId,
+            path: business.path,
+          }}
+        />
+      ) : (
+        <p role="status">
+          The business figures aren&apos;t available right now. Reload to try
+          again.
+        </p>
+      )}
+      <h2 className="st-h2">Marketplace counts</h2>
       <Metrics label="At a glance" count={4}>
         <Metric
           label="Requests"

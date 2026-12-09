@@ -172,8 +172,10 @@ const S11_STAFF_FILES = [
 // files outside the finance workspace (the financial activity summary is
 // admitted with the finance files below).
 const S11_OPERATIONS_STAFF_FILES = [
-  // DEV-001: marketplace analytics.
+  // DEV-001: marketplace and business analytics.
+  "app/staff/analytics/business-section.tsx",
   "app/staff/analytics/page.tsx",
+  "app/staff/analytics/trend-chart.tsx",
   "app/staff/attorneys/[attorney]/page.tsx",
   "app/staff/attorneys/actions.ts",
   "app/staff/attorneys/forms.tsx",

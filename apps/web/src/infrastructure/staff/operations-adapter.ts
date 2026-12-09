@@ -294,6 +294,24 @@ function callsOf(client: RequestClient, deadlineMs: number) {
             client.rpc("staff_marketplace_analytics", { p_days: days }),
           )
         : refusedRead(),
+    // DEV-001 (20261229030000): staff_business_analytics(p_days,
+    // p_jurisdiction_id, p_path)
+    businessAnalytics: (
+      days: number,
+      jurisdictionId: string | null,
+      path: string | null,
+    ) =>
+      (days === 7 || days === 30 || days === 90) &&
+      (jurisdictionId === null || isId(jurisdictionId)) &&
+      (path === null || path === "instant" || path === "scheduled")
+        ? observedRead("staff_business_analytics", deadlineMs, () =>
+            client.rpc("staff_business_analytics", {
+              p_days: days,
+              p_jurisdiction_id: jurisdictionId,
+              p_path: path,
+            }),
+          )
+        : refusedRead(),
     referrals: (offset: number) =>
       isOffset(offset)
         ? observedRead("staff_referrals", deadlineMs, () =>
@@ -471,6 +489,7 @@ export function createOperationsReads(
       auditEvent: calls.auditEvent,
       operationsSummary: calls.operationsSummary,
       marketplaceAnalytics: calls.marketplaceAnalytics,
+      businessAnalytics: calls.businessAnalytics,
       referrals: calls.referrals,
       openRequests: calls.openRequests,
       referralCounts: calls.referralCounts,

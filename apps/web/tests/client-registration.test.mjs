@@ -3861,6 +3861,8 @@ const OPERATIONS_RPCS = Object.freeze([
   "staff_profile_stage_search",
   // DEV-001 (20261228020000): marketplace analytics counts for operations staff.
   "staff_marketplace_analytics",
+  // DEV-001 (20261229030000): business analytics for operations staff.
+  "staff_business_analytics",
 ]);
 // MVP-001 S11 pass 2B: the participant workspace adapter calls the
 // database's own six workspace reads (the client's payment history and
