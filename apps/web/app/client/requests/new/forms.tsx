@@ -32,6 +32,7 @@ import {
   useActionState,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -165,6 +166,14 @@ export function ConfirmRequestForm({
   // was withdrawn, so this selection cannot be sent again (one per referral).
   const withdrawn = state.status === "payments-unavailable";
   const message = requestMessage(state);
+  // The answer to Send is brought into view: on a phone or a short window it
+  // is drawn below the Send button's fold.
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (message !== null) {
+      answer.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [message]);
   // The time or the price changed: the page again, with its notice.
   useEffect(() => {
     if (
@@ -180,19 +189,21 @@ export function ConfirmRequestForm({
           server answered it. */}
       <ActionDestination to={state.destination ?? null} />
       {message === null ? null : (
-        <Alert
-          tone={message.tone}
-          title={message.title}
-          role={message.tone === "error" ? "alert" : "status"}
-        >
-          {message.body}
-          {message.link === undefined ? null : (
-            <>
-              {" "}
-              <AppLink href={message.link.href}>{message.link.label}</AppLink>
-            </>
-          )}
-        </Alert>
+        <div ref={answer}>
+          <Alert
+            tone={message.tone}
+            title={message.title}
+            role={message.tone === "error" ? "alert" : "status"}
+          >
+            {message.body}
+            {message.link === undefined ? null : (
+              <>
+                {" "}
+                <AppLink href={message.link.href}>{message.link.label}</AppLink>
+              </>
+            )}
+          </Alert>
+        </div>
       )}
       <form action={action} id={FORM_ID}>
         <input type="hidden" name="referral" value={referralId} />
