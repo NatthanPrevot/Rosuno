@@ -151,11 +151,18 @@ export function assertTailThenRegistered(tail, known, ownLast) {
     "every later migration is exactly the register's later migrations, in order",
   );
   later.forEach((row, index) => {
+    // Contiguous in the register itself: the filtered-out PS-A7 step 2 still
+    // holds its own sequence number, so each row follows the one before it in
+    // register order (not the filtered list).
+    const position = ordered.findIndex(
+      (entry) => entry.migration_id === row.migration_id,
+    );
     assert.equal(
       row.sequence,
-      ordered[at].sequence + 1 + index,
+      ordered[position - 1].sequence + 1,
       `${row.migration_id} sequence is contiguous`,
     );
+    void index;
     assert.equal(
       row.artifact_path,
       `supabase/migrations/${row.migration_id}.sql`,

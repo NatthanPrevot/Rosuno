@@ -7,10 +7,26 @@ application, deployment and every hosted check are the owner's operations, each 
 
 1. Owner word to publish: `git push origin grant/DEV-001/ui-fidelity` (the only form).
 2. Owner creates the pull request (capability `E` only) and the designated approver reviews it.
-3. Merge order: the PS-A7 timing branch first, then this branch (current owner `main` is merged into this branch
-   when it moves; re-run the guard self-check after any merge).
+3. Merge order: the PS-A7 timing work is already on owner `main` (PR 123); current owner `main` is merged into this
+   branch (re-run the guard self-check after any further merge).
 
-## 2. Migrations to apply at Staging (in version order, after any PS-A7 migrations)
+## 2. Staging sequence (reconciled with the PS-A7 activation sequence)
+
+Each step is an owner operation on the owner's word; the Builder applies nothing.
+
+1. PS-A7 step 1 (additive timing configuration), if not yet applied.
+2. Deploy the application built from owner `main` plus this branch (it reads the timing view with or without the new
+   column).
+3. PS-A7 `20261227020000` (participants' timing view cutoff), only after step 2.
+4. The owner supplies the jurisdiction timing policy values and records them as configuration per jurisdiction; no
+   value is set by the Builder.
+5. PS-A7 step 2 gate `20261227030000`: consultations are offered only where the jurisdiction timing configuration
+   is complete.
+6. The eight migrations below, in version order, with `20261229040000` applied together with `20261229010000`.
+7. Hosted verification (section 4). The attorney disclosure switch stays off until counsel approves the wording.
+
+Migrations of this branch (all registered in `governance/migrations/reviewed-migrations.json`, sequence 163 to 170,
+`reviewed: false` until the designated human review):
 
 | Version | Purpose |
 |---|---|
