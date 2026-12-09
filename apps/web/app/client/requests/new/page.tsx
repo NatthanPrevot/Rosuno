@@ -718,6 +718,14 @@ export default async function RequestReviewPage({
           Date.parse(view.slotStart) - timing.preSlotSeconds * 1000,
         ).toISOString()
       : null;
+  // A Talk Now request lives only for its payment window plus the attorney's
+  // response window; the quote's validity is a ceiling set above every
+  // path's deadlines, so the price is shown held for the shorter, true
+  // duration (never longer than the quote's validity).
+  const heldSeconds = (validity: number): number =>
+    view.path === "instant" && reservation !== null && responseWindow !== null
+      ? Math.min(validity, reservation + responseWindow)
+      : validity;
   const payWithin =
     reservation === null
       ? null
@@ -965,7 +973,7 @@ export default async function RequestReviewPage({
                       </div>
                       <span className="xs subtle">
                         {QUOTE_NOTE} The price is held for{" "}
-                        {validityText(quote.validitySeconds)} after you confirm.
+                        {validityText(heldSeconds(quote.validitySeconds))} after you confirm.
                       </span>
                       <span className="xs subtle">
                         <LocalZoneLabel named />. {SERVER_TIME_DECIDES_NOTE}
