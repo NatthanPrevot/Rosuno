@@ -30,13 +30,12 @@ import {
   directoryPathOf,
   profileContextOf,
   profileSelectionOf,
-  resolveAttorneyProfileForLink,
   selectionFields,
 } from "../../../../src/application/discovery.ts";
+import { readProfileForLink } from "./profile-read.ts";
 import { resolvePublicReviews } from "../../../../src/application/reviews.ts";
 import { slotInstantOf } from "../../../../src/application/sign-in-continuation.ts";
 import { PUBLIC_REVIEW_SOURCES } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
-import { DISCOVERY_SOURCES } from "../../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import {
@@ -136,11 +135,7 @@ export async function ProfileScreen({
   const { jurisdiction, ...seen } = query;
   // DEV-001 release 6 staging fixes (L1): a direct link resolves to the
   // attorney's one listed jurisdiction.
-  const view = await resolveAttorneyProfileForLink(
-    DISCOVERY_SOURCES,
-    attorney,
-    jurisdiction,
-  );
+  const view = await readProfileForLink(attorney, jurisdiction);
   if (view.status === "not-found") {
     notFound();
   }

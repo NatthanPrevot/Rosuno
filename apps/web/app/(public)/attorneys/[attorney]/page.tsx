@@ -54,6 +54,7 @@ import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/i
 import { AppLink } from "../../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
+import { readProfileForLink } from "./profile-read.ts";
 import { bookmarksFor } from "../../../saved-bookmarks.tsx";
 import { siteSessionFor } from "../../../site-session.ts";
 import {
@@ -62,9 +63,29 @@ import {
   type ProfileQuery,
 } from "./profile-screen.tsx";
 
-export const metadata: Metadata = {
-  title: "Attorney profile",
-};
+// The tab, history, bookmarks and link previews name the attorney (their
+// public name, first practice area and headline, as the profile shows them);
+// anything not readable keeps the generic title.
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  readonly params: Promise<{ readonly attorney: string }>;
+  readonly searchParams: Promise<ProfileQuery>;
+}): Promise<Metadata> {
+  const { attorney } = await params;
+  const { jurisdiction } = await searchParams;
+  const view = await readProfileForLink(attorney, jurisdiction);
+  if (view.status !== "ready") {
+    return { title: "Attorney profile" };
+  }
+  const { displayName, practiceAreas, headline } = view.profile;
+  const area = practiceAreas[0] ?? null;
+  const title = area === null ? displayName : `${displayName} · ${area}`;
+  const description =
+    headline ?? `Book a video or audio consultation with ${displayName}.`;
+  return { title, description, openGraph: { title, description } };
+}
 
 export default async function AttorneyProfilePage({
   params,

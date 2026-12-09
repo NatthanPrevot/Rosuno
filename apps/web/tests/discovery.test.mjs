@@ -1239,6 +1239,9 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     // DEV-001 pass 5 (Feature 4): the attorney profile photo route (its own
     // contract is in attorney-photo.test.mjs).
     "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+    // DEV-001: the profile read made once per request, shared by the page's
+    // metadata and the screen.
+    "app/(public)/attorneys/[attorney]/profile-read.ts",
     "app/(public)/attorneys/[attorney]/profile-screen.tsx",
     "app/(public)/attorneys/[attorney]/starts/route.ts",
   ]);
@@ -1323,7 +1326,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     profile,
     // DEV-001 release 6 staging fixes (L1): through the direct-link
     // resolution (the attorney's one listed jurisdiction).
-    /const view = await resolveAttorneyProfileForLink\(\n {4}DISCOVERY_SOURCES,\n {4}attorney,\n {4}jurisdiction,\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+    /const view = await readProfileForLink\(attorney, jurisdiction\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
   const continueAction = read("app/(public)/attorneys/[attorney]/actions.ts");
   assert.match(continueAction, /^"use server";\n/);
@@ -1383,6 +1386,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     "app/(public)/find-an-attorney/select/actions.ts",
     "app/(public)/attorneys/[attorney]/page.tsx",
     "app/(public)/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/attorneys/[attorney]/profile-read.ts",
     "app/(public)/attorneys/[attorney]/actions.ts",
     "app/(public)/attorneys/[attorney]/starts/route.ts",
     "app/@modal/(.)attorneys/[attorney]/page.tsx",

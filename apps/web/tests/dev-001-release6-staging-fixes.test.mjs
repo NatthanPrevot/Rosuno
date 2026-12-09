@@ -1386,7 +1386,13 @@ test("L7. the Approvals diagnostics count development test versions on their own
 
 test("L1. a profile opened with no jurisdiction for an attorney listed in several asks which state, linking the profile in each, and never says the attorney is not taking requests", () => {
   const screen = read("app/(public)/attorneys/[attorney]/profile-screen.tsx");
-  assert.match(screen, /await resolveAttorneyProfileForLink\(/);
+  // DEV-001: read once per request through profile-read.ts, shared with the
+  // page's metadata.
+  assert.match(screen, /await readProfileForLink\(/);
+  assert.match(
+    read("app/(public)/attorneys/[attorney]/profile-read.ts"),
+    /resolveAttorneyProfileForLink\(DISCOVERY_SOURCES, attorney, jurisdiction\)/,
+  );
   assert.ok(
     screen.includes("href: `/attorneys/${attorney}?jurisdiction=${j.id}`,"),
   );
