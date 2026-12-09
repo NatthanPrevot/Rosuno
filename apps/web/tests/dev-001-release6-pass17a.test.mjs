@@ -478,7 +478,8 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // DEV-001 release 6 staging fixes (P3) re-pin: the time change's Withdraw
   // time change, the review's Send request, and the attorney's Accept and
   // Decline request (four more) // DEV-001
-  assert.equal(shared, 170);
+  // DEV-001: and the payment methods' Add and Remove (two more).
+  assert.equal(shared, 172);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,
@@ -606,6 +607,8 @@ test("P17A-6. the converted Server Actions answer with their destination (no sam
     }
   }
   assert.deepEqual(redirects, {
+    // DEV-001: and the saved payment methods' hosted setup page.
+    "app/client/payments/methods/actions.ts": ["state.url"],
     "app/client/requests/actions.ts": ["next.url", "state.url"],
     "app/sign-in/actions.ts": ["continued.destination", '"/"'],
   });
