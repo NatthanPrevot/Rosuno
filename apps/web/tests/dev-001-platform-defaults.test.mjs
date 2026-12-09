@@ -31,7 +31,10 @@ test("PD-2. the fallback scope is jurisdiction and regulatory mode null, with th
 
 test("PD-3. a conflict is never resolved silently, no row is inserted and no privilege changes", () => {
   assert.match(sql, /'policy_conflict'/);
-  assert.doesNotMatch(sql, /\binsert into\b|\bgrant\b|\brevoke\b/i);
+  assert.doesNotMatch(
+    sql.replace(/^--.*$/gm, ""),
+    /\binsert into\b|\bgrant\b|\brevoke\b/i,
+  );
 });
 
 test("PD-4. the management read answers inherited without changing its other keys", () => {
