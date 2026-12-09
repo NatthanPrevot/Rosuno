@@ -113,6 +113,12 @@ import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts
 import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { resolveVoiceMemo } from "../../../../src/application/voice-memo.ts";
 import { VOICE_MEMO_SOURCES } from "../../../../src/infrastructure/resources/protected-resource-adapter.ts";
+import {
+  MAX_INTAKE_DOCUMENTS,
+  resolveIntakeDocuments,
+} from "../../../../src/application/request-materials.ts";
+import { CLIENT_MATERIAL_SOURCES } from "../../../../src/infrastructure/workspaces/request-materials-adapter.ts";
+import { RequestDocuments } from "./materials-forms.tsx";
 import { VOICE_MEMO_NOT_CONFIGURED } from "../../../../src/presentation/voice-memo-labels.ts";
 import {
   VoiceMemoPlayer,
@@ -470,6 +476,49 @@ function ReviewChooser({
         continuation={{ kind: "review", referralId, path }}
         syncAddress={false}
       />
+    </div>
+  );
+}
+
+// DEV-001 (Request.dc.html "Documents", optional): documents of the booking,
+// kept with the client's legal matter and shared with the attorney only after
+// the attorney accepts the request.
+async function RequestDocumentsSection({
+  intakeId,
+}: {
+  readonly intakeId: string | null;
+}) {
+  const documents =
+    intakeId === null
+      ? null
+      : await resolveIntakeDocuments(CLIENT_MATERIAL_SOURCES, intakeId);
+  return (
+    <div className="rz-rq-memo">
+      <div className="row between">
+        <span className="sm l-fw600">
+          Documents <span className="opt-t">Optional</span>
+        </span>
+      </div>
+      {documents === null || documents.status !== "ready" ? (
+        <p className="xs subtle l-mt6">
+          {documents === null
+            ? "Choose your legal matter to add documents."
+            : "Documents can’t be shown right now."}
+        </p>
+      ) : (
+        <div className="l-mt8">
+          <RequestDocuments
+            intakeId={documents.intakeId}
+            documents={documents.documents}
+            open={documents.open}
+            maximum={MAX_INTAKE_DOCUMENTS}
+          />
+          <p className="xs subtle l-mt6">
+            Your attorney can open your note, voice memo and documents only
+            after accepting your request.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -877,6 +926,9 @@ export default async function RequestReviewPage({
                   <section className="panel l-p24-26" aria-label="Your message">
                     <RequestMessageField messageMaximum={view.messageMaximum} />
                     <RequestVoiceMemo
+                      intakeId={matter === null ? null : matter.intakeId}
+                    />
+                    <RequestDocumentsSection
                       intakeId={matter === null ? null : matter.intakeId}
                     />
                   </section>

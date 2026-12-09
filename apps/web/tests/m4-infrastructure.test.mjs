@@ -932,6 +932,9 @@ const MVP001_STAFF_APP = [
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
   "app/staff/policies/[version]/page.tsx",
+  // DEV-001: the booking materials disclosure switch.
+  "app/staff/policies/disclosure-actions.ts",
+  "app/staff/policies/disclosure-form.tsx",
   "app/staff/policies/forms.tsx",
   "app/staff/policies/page.tsx",
   // DEV-001 release 4 (pass 15b): the settings editor (a client module) and

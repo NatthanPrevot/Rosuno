@@ -133,6 +133,10 @@ const CONFIGURATION_FILES = [
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
   "app/staff/policies/[version]/page.tsx",
+  // DEV-001: the booking materials disclosure switch (a client form and its
+  // gated server action) beside the policy list.
+  "app/staff/policies/disclosure-actions.ts",
+  "app/staff/policies/disclosure-form.tsx",
   "app/staff/policies/forms.tsx",
   "app/staff/policies/page.tsx",
   // DEV-001 release 4 (pass 15b): the structured settings editor (a client
@@ -1137,6 +1141,12 @@ export const STAFF_DASHBOARD_SOURCES = {
 // DEV-001 release 6 (pass 18c): the reference catalogs' sources: the same
 // staff identity and capability reads, and the catalog reads the test gives
 // (none by default: unavailable); no write // DEV-001
+// DEV-001: the booking materials disclosure switch's sources: the same staff
+// identity and capability reads, and no port (unavailable: nothing shown).
+export const STAFF_MATERIAL_SOURCES = {
+  get staff() { return delegate; },
+  port: async () => null,
+};
 export const STAFF_CATALOG_SOURCES = {
   get staff() { return delegate; },
   reads: async () => (wiring.catalog === null ? null : wiring.catalog()),
@@ -1232,6 +1242,10 @@ const ACTION_NAMES = [
   ...codeOf(read("app/staff/catalog-actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
   ),
+  // DEV-001: the booking materials disclosure switch's action.
+  ...codeOf(read("app/staff/policies/disclosure-actions.ts")).matchAll(
+    /^export async function (\w+)\(/gm,
+  ),
 ].map((m) => m[1]);
 write(
   "actions.mjs",
@@ -1291,7 +1305,9 @@ function targetOf(from, specifier) {
     // DEV-001 release 5 (pass 16b): the record's practice-area reviews.
     path === "src/infrastructure/staff/staff-practice-area-adapter.ts" ||
     // DEV-001 release 6 (pass 18c): the reference catalogs' sources.
-    path === "src/infrastructure/staff/staff-catalogs-adapter.ts"
+    path === "src/infrastructure/staff/staff-catalogs-adapter.ts" ||
+    // DEV-001: the booking materials disclosure switch's sources.
+    path === "src/infrastructure/workspaces/request-materials-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
@@ -1314,7 +1330,9 @@ function targetOf(from, specifier) {
     // which the record's inline decisions post to.
     path === "app/staff/verification/practice-areas/actions.ts" ||
     // DEV-001 release 6 (pass 18c): the reference catalogs' actions.
-    path === "app/staff/catalog-actions.ts"
+    path === "app/staff/catalog-actions.ts" ||
+    // DEV-001: the booking materials disclosure switch's action.
+    path === "app/staff/policies/disclosure-actions.ts"
   ) {
     return target("actions.mjs");
   }

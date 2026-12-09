@@ -35,7 +35,9 @@ import {
   POLICY_STATUSES,
   resolvePolicyWorkspace,
 } from "../../../src/application/staff-configuration.ts";
+import { resolveMaterialDisclosure } from "../../../src/application/request-materials.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
+import { STAFF_MATERIAL_SOURCES } from "../../../src/infrastructure/workspaces/request-materials-adapter.ts";
 import {
   Alert,
   AppForm,
@@ -61,6 +63,7 @@ import {
   CreatePolicyForm,
   DevelopmentTestConfigurationForm,
 } from "./forms.tsx";
+import { DisclosureForm } from "./disclosure-form.tsx";
 import { Period, statusOf } from "./policy-parts.tsx";
 
 export const metadata: Metadata = {
@@ -161,6 +164,9 @@ export default async function PolicyConfigurationPage({
     ? `/staff/policies?${filters.toString()}`
     : "/staff/policies";
   const groups = groupsOf(view.versions);
+  const disclosure = view.canChange
+    ? await resolveMaterialDisclosure(STAFF_MATERIAL_SOURCES)
+    : null;
   return (
     <StaffFrame
       title="Approvals"
@@ -177,6 +183,22 @@ export default async function PolicyConfigurationPage({
           can be created or changed until that is resolved.
         </Alert>
       )}
+      {disclosure !== null && disclosure.status === "ready" ? (
+        <Panel
+          id="material-disclosure-title"
+          title="Attorney access to client materials"
+        >
+          <p className="st-emd">
+            {disclosure.enabled
+              ? `On. After accepting a request, an attorney who has given the confirmation (version ${disclosure.version ?? "none"}) can open the client’s note, voice memo and documents.`
+              : "Off. Attorneys cannot open a client’s note, voice memo or documents."}
+          </p>
+          <DisclosureForm
+            enabled={disclosure.enabled}
+            version={disclosure.version}
+          />
+        </Panel>
+      ) : null}
       {/* DEV-001 release 6 pass 18f (RECONCILE 17-5): a new version is
           created behind one action at the top, not a permanent panel. */}
       {view.canChange ? (

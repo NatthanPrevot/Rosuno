@@ -111,6 +111,10 @@ const GATED_ACTIONS = {
   "app/attorney/offers/actions.ts": "attorney",
   // MVP-001 S8: the attorney's acceptance and decline of a request.
   "app/attorney/requests/actions.ts": "attorney",
+  // DEV-001: the attorney's access to a client's booking materials, and the
+  // staff switch that enables it.
+  "app/attorney/requests/materials-actions.ts": "attorney",
+  "app/staff/policies/disclosure-actions.ts": "staff",
   // MVP-001 S9: the attorney's consultation room access, start and end.
   // MVP-001 S10: and its Message, document upload, grant revocation and
   // document download.
@@ -645,6 +649,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     // assignment and resolution; review moderation; the complaint case step,
     // classification and resolution; and placing and releasing a Legal Hold.
     const s11 = {
+      // DEV-001: the booking materials' attestation and opening, and the
+      // disclosure switch.
+      "app/attorney/requests/materials-actions.ts": 2,
+      "app/staff/policies/disclosure-actions.ts": 1,
       "app/attorney/complaints/actions.ts": 1,
       // DEV-001 release 6 staging fixes (P2): and the timeline's audited
       // "Other" description (one more).

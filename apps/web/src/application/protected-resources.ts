@@ -36,6 +36,8 @@ export const RESOURCE_KINDS = Object.freeze([
   "verification_artifact",
   "document",
   "practice_area_document",
+  // DEV-001 (booking materials): a document of a booking's Intake.
+  "intake_document",
 ] as const);
 
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];

@@ -118,6 +118,9 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/requests/[request]/page.tsx",
     "app/client/requests/actions.ts",
     "app/client/requests/new/forms.tsx",
+    // DEV-001 (booking materials): the review's documents.
+    "app/client/requests/new/materials-actions.ts",
+    "app/client/requests/new/materials-forms.tsx",
     "app/client/requests/new/page.tsx",
     "app/client/reviews/actions.ts",
     "app/client/reviews/forms.tsx",

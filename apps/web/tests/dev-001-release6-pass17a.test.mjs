@@ -77,6 +77,10 @@ const PLAIN_ANCHORS = Object.freeze({
   "app/client/consultations/[consultation]/forms.tsx": 1,
   "app/attorney/practice-areas/forms.tsx": 1,
   "app/staff/verification/practice-areas/forms.tsx": 1,
+  // DEV-001 (booking materials): the client's and the attorney's signed
+  // downloads of a booking's documents and voice memo.
+  "app/client/requests/new/materials-forms.tsx": 1,
+  "app/attorney/requests/[request]/materials-forms.tsx": 1,
   // The appearance preview, opened in a new window.
   "app/staff/appearance/preview-frame.tsx": 1,
   "app/staff/appearance/studio.tsx": 1,
@@ -479,7 +483,10 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // time change, the review's Send request, and the attorney's Accept and
   // Decline request (four more) // DEV-001
   // DEV-001: and the payment methods' Add and Remove (two more).
-  assert.equal(shared, 172);
+  // DEV-001 (booking materials): and the documents' Add document and Open,
+  // the attorney's Record confirmation and Open, and the disclosure switch
+  // (five more).
+  assert.equal(shared, 177);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

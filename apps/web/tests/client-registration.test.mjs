@@ -4149,6 +4149,10 @@ const RPC_OCCURRENCES = Object.freeze({
   // DEV-001 (Saved attorneys): the client's own saved list and keys reads
   // and the one save or remove command (no identity argument).
   ["src/infrastructure/workspaces/saved-attorney-adapter.ts"]: 3,
+  // DEV-001 (booking materials): the documents, the attorney's materials
+  // state, materials and attestation, and the disclosure switch's read and
+  // change.
+  ["src/infrastructure/workspaces/request-materials-adapter.ts"]: 7,
   // DEV-001 (saved payment methods): the client's own payment method context,
   // saved list and removal reference reads and the five commands that record
   // the customer, the consent and setup, the card, the closing of a setup and
