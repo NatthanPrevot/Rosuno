@@ -415,7 +415,13 @@ function migrationFiles() {
   );
   return fs
     .readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith(".sql"))
+    .filter(
+      (f) =>
+        f.endsWith(".sql") &&
+        // PS-A7 step 2 (the completeness gate) is applied only by the consultation
+        // timing proof: this proof's commitments predate it.
+        !f.includes("_ps_a7_timing_configuration_step2_gate"),
+    )
     .sort();
 }
 

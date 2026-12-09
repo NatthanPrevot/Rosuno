@@ -262,6 +262,8 @@ export const TALK_NOW_STATE_LABELS: Readonly<Record<TalkNowState, string>> =
     busy: "Busy — consultation or Talk Now request",
     recovery: "Recovery time",
     schedule_only: "Scheduled only — not ready for Talk Now",
+    not_configured:
+      "Not offered yet — consultation timing is not configured for this jurisdiction",
     instant_off: "Talk Now off",
     no_fit: "On — no full consultation fits before the next booking",
     available_now: "Available now",

@@ -2348,6 +2348,29 @@
         "Owner answer, 2026-12-07 (session): no Physical Specification amendment is needed for the time-change record (P3 AC-5 resolved); consultation_time_changes is a program relation (migration 20261224010000_dev_001_p3_time_change_relation_and_slot_checks). Rescheduling consequences (DM OQ20), attorney-initiated changes and cancellation money outcomes and deadlines stay with counsel and the locked authority, at staff review."
       ],
       "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261208-PS-A7-CONSULTATION-TIMING-CONFIGURATION",
+      "title": "Physical Specification bounded amendment PS-A7, revision 2: the consultation timing configuration (owner adoption, 2026-12-08)",
+      "status": "accepted",
+      "scope": "The owner's express adoption of the exact bytes of PS-A7 revision 2, a bounded supplement to the Physical Supabase/PostgreSQL Specification V1.0 on the configuration of consultation timing for both Talk Now and scheduled consultations. Branch commits only; no Staging application, release, production or provider effect. The text is private and is not copied here; only its identifier, byte length and SHA-256 are recorded.",
+      "decision": "Fact record of the owner's adoption, by citation only. PS-A7 revision 2 (file rosuno-physical-specification-amendment-ps-a7-consultation-timing-configuration.md, 11150 bytes, SHA-256 ce20109adf23a7b578d80f9f29ed8e34ec150ce6fb62e887e4bf052ca0002e5e) makes one configurable timing model the model of every new consultation, puts every timing figure in the existing scheduling and bookability policy versions, requires the configuration to be complete before a consultation is offered, preserves every existing commitment on its own terms, and is implemented in two forward migrations (20261227010000, additive; 20261227020000, the completeness gate) and the timing view migration 20261227030000. It sets no value. The register entry PHYSICAL-SPECIFICATION-AMENDMENT-PS-A7-LOCKED in governance/authority-references.json is a governance authority record that a standing grant never changes; it is left to the owner's records update.",
+      "rationale": "The owner approved the unified configurable timing architecture, the proposed bounds, the single capture-verification source and the existing grace semantics on 2026-12-08, asked for the smallest necessary amendment and governance process, and applied Governance Modernization v1.1 to the adoption and recording without reviving superseded procedures.",
+      "authority_refs": ["GOVERNANCE-MODERNIZATION-V1.1"],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-08T22:00:00Z",
+      "updated_at": "2026-12-08T22:00:00Z",
+      "supersedes": [],
+      "impact": "Safeguards retained: server-authoritative lifecycle and frozen timing rows; no change to payment, authorization, capture, refund, settlement, consent, disclosure, eligibility, identity or regulatory rules; commitments that exist when the gate applies are never refused, shortened or re-timed; G-1 to G-5 and the CA-* items stay configuration, with no default or seed; the production adoption gates of the Talk Now joining rules and the scheduling values are unchanged; required CI, the trusted guard and designated human approval before the owner merges. Persistent-environment operations and production operations still need separate owner authorization; nothing here applies or releases anything.",
+      "evidence": [
+        "Owner adoption, 2026-12-08 (session): \"I expressly adopt the exact bytes of PS-A7 revision 2, SHA-256 ce20109adf23a7b578d80f9f29ed8e34ec150ce6fb62e887e4bf052ca0002e5e.\" The private document is preserved by the owner and the Builder's session outside any repository."
+      ],
+      "expiry": null
     }
   ]
 }

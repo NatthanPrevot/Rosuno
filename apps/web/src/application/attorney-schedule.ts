@@ -89,6 +89,7 @@ export const TALK_NOW_STATES = Object.freeze([
   "busy",
   "recovery",
   "schedule_only",
+  "not_configured",
   "instant_off",
   "no_fit",
   "available_now",
