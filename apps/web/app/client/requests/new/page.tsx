@@ -722,11 +722,8 @@ export default async function RequestReviewPage({
   // response window; the quote's validity is a ceiling set above every
   // path's deadlines, so the price is shown held for the shorter, true
   // duration (never longer than the quote's validity).
-  // A scheduled request is held for the same two windows (never longer than
-  // the quote's validity); only the clock could shorten it further, and a page
-  // never reads the clock (the server decides every time).
   const heldSeconds = (validity: number): number =>
-    reservation !== null && responseWindow !== null
+    view.path === "instant" && reservation !== null && responseWindow !== null
       ? Math.min(validity, reservation + responseWindow)
       : validity;
   const payWithin =
@@ -975,9 +972,10 @@ export default async function RequestReviewPage({
                         </span>
                       </div>
                       <span className="xs subtle">
-                        {QUOTE_NOTE} The price is held for{" "}
-                        {validityText(heldSeconds(quote.validitySeconds))} after
-                        you confirm.
+                        {QUOTE_NOTE}{" "}
+                        {view.path === "instant"
+                          ? `The price is held for ${validityText(heldSeconds(quote.validitySeconds))} after you confirm.`
+                          : "The price is held until your request is answered or its time to respond ends, as set out below."}
                       </span>
                       <span className="xs subtle">
                         <LocalZoneLabel named />. {SERVER_TIME_DECIDES_NOTE}

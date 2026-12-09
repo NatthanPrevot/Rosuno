@@ -5,7 +5,11 @@
 // every change is still made through the policy version forms.
 
 import type { PlatformDefaultsView } from "../../../src/application/staff-catalogs.ts";
-import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppLink,
+  Disclosure,
+} from "../../../src/presentation/design-system.tsx";
 import {
   Cell,
   ListBox,
@@ -23,8 +27,51 @@ const COLUMNS = [
   "Consultations",
 ] as const;
 
+function JurisdictionList({ rows }: { readonly rows: Ready["jurisdictions"] }) {
+  return (
+    <ListBox
+      label="Jurisdictions and their operational settings"
+      columns={COLUMNS}
+    >
+      {rows.map((j) => (
+        <ListRow key={j.id} href={`/staff/jurisdictions/${j.id}`} columns={3}>
+          <Cell label="Jurisdiction" strong>
+            {j.name}
+          </Cell>
+          <PillCell
+            label="Operational settings"
+            tone={
+              j.hasSelection
+                ? j.inherited
+                  ? "information"
+                  : "neutral"
+                : "warning"
+            }
+          >
+            {j.hasSelection
+              ? j.inherited
+                ? "Follows the platform default"
+                : "Own version"
+              : "Nothing selected"}
+          </PillCell>
+          <PillCell
+            label="Consultations"
+            tone={j.timingReady ? "success" : "warning"}
+          >
+            {j.timingReady ? "Ready" : "Not ready"}
+          </PillCell>
+        </ListRow>
+      ))}
+    </ListBox>
+  );
+}
+
 export function PlatformDefaultsPanel({ view }: { readonly view: Ready }) {
   const current = view.defaults.find((version) => version.inEffect) ?? null;
+  const needsLook = (j: Ready["jurisdictions"][number]) =>
+    !j.inherited || !j.timingReady;
+  const attention = view.jurisdictions.filter(needsLook);
+  const rest = view.jurisdictions.filter((j) => !needsLook(j));
   const inheriting = view.jurisdictions.filter((j) => j.inherited).length;
   const ready = view.jurisdictions.filter((j) => j.timingReady).length;
   return (
@@ -62,46 +109,25 @@ export function PlatformDefaultsPanel({ view }: { readonly view: Ready }) {
           <Period from={current.effectiveFrom} until={current.effectiveUntil} />
         </p>
       )}
-      {view.jurisdictions.length === 0 ? null : (
-        <ListBox
-          label="Jurisdictions and their operational settings"
-          columns={COLUMNS}
+      {attention.length > 0 ? (
+        <>
+          <p className="st-emd">
+            {`${attention.length} ${attention.length === 1 ? "jurisdiction needs" : "jurisdictions need"} a look: it has its own version, or consultations are not ready.`}
+          </p>
+          <JurisdictionList rows={attention} />
+        </>
+      ) : view.jurisdictions.length > 0 ? (
+        <p className="st-emd">
+          Every jurisdiction follows the default and is ready for consultations.
+        </p>
+      ) : null}
+      {rest.length > 0 ? (
+        <Disclosure
+          summary={`${attention.length > 0 ? "Other" : "All"} ${rest.length} jurisdictions`}
         >
-          {view.jurisdictions.map((j) => (
-            <ListRow
-              key={j.id}
-              href={`/staff/jurisdictions/${j.id}`}
-              columns={3}
-            >
-              <Cell label="Jurisdiction" strong>
-                {j.name}
-              </Cell>
-              <PillCell
-                label="Operational settings"
-                tone={
-                  j.hasSelection
-                    ? j.inherited
-                      ? "information"
-                      : "neutral"
-                    : "warning"
-                }
-              >
-                {j.hasSelection
-                  ? j.inherited
-                    ? "Follows the platform default"
-                    : "Own version"
-                  : "Nothing selected"}
-              </PillCell>
-              <PillCell
-                label="Consultations"
-                tone={j.timingReady ? "success" : "warning"}
-              >
-                {j.timingReady ? "Ready" : "Not ready"}
-              </PillCell>
-            </ListRow>
-          ))}
-        </ListBox>
-      )}
+          <JurisdictionList rows={rest} />
+        </Disclosure>
+      ) : null}
     </Panel>
   );
 }
