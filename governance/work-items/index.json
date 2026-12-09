@@ -3012,7 +3012,8 @@
         "Migration 20261224040000_dev_001_p3_cancellation_time_change_context: release 6 staging fixes, phase P3 step 4: cancellation locks a pending time change last (closed with the cancellation) and records original_booking_starts_at, booking_supersessions, time_change_pending and time_change_id in the cancellation payment review exception and the audit; no money is moved (AC-1, AC-3 and AC-4 stay at staff review).",
         "Migration 20261224050000_dev_001_p3_attorney_time_change_reads: release 6 staging fixes, phase P3 step 5: the attorney's earnings lines carry the state of the Request's own Consultation (a cancelled one's fee outcome follows the cancellation policy), the client's effective zone for the attorney's own Consultations (the dual-zone line beside a proposed or new time) and the attorney's cancelled, moved and completed Booking times over the calendar's displayed range; read only, nothing written or decided.",
         "Migration 20261225010000_dev_001_final_retest_corrections: release 6 staging fixes, the final integrated retest's database corrections: consultation_time_change_states answers withdraw_open and decision_open as false (not null) when a Consultation has no time change, so the client is offered a new time; public_attorney_booking_starts pages booking_slot_starts past its bound of 1000, so a wide availability keeps its whole booking horizon; notification_request_expired_email (service_role only) tells the request_expired email whether the request was ever sent to the attorney and whether its payment was authorized; attorney_requests_resolved shows a moved Consultation at its latest Booking's time instead of the original Hold's.",
-        "Migration 20261226010000_dev_001_performance_batched_reads: the performance pass: staff_capability_answers (security invoker) answers many has_staff_capability questions of the calling session in one call, so a staff page asks its capabilities once instead of about twenty times in parallel; attorney_workspace_stamp (aal2, the attorney's own rows only) is an opaque digest of the attorney's Requests, Consultations, Bookings, payment attempts, time changes and media rooms, read by the existing presence poll so the attorney's listing pages refresh within one poll of a change instead of re-rendering on a timer. Read only; no relation, policy or existing function changes."
+        "Migration 20261226010000_dev_001_performance_batched_reads: the performance pass: staff_capability_answers (security invoker) answers many has_staff_capability questions of the calling session in one call, so a staff page asks its capabilities once instead of about twenty times in parallel; attorney_workspace_stamp (aal2, the attorney's own rows only) is an opaque digest of the attorney's Requests, Consultations, Bookings, payment attempts, time changes and media rooms, read by the existing presence poll so the attorney's listing pages refresh within one poll of a change instead of re-rendering on a timer. Read only; no relation, policy or existing function changes.",
+        "Migrations 20261227010000_dev_001_ps_a7_timing_configuration_step1 and 20261227030000_dev_001_ps_a7_timing_configuration_step2_gate: PS-A7 (the consultation timing configuration, adopted by the owner on 2026-12-08): step 1 (additive) adds the frozen Talk Now terms to consultation_timings, validates the four Talk Now timing keys at approval, reads them in the engine (the earlier figures where unset); step 2 (the gate) offers a consultation only where the jurisdiction's timing configuration is complete (a new Request, the Talk Now state, the directory and the bookable times), never refusing a commitment that already exists. No policy value is set. Migration 20261227020000_dev_001_ps_a7_timing_view_cutoff answers the Talk Now client cutoff in the participants' timing view; it is applied after the application that reads the view with or without it."
       ],
       "out_of_scope": [
         "Applying any migration to Staging or any other persistent database, deployments, releases and production operations: separate owner authorization.",
@@ -3043,7 +3044,8 @@
         "DEC-20261205-AUTHENTICATOR-RESET",
         "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS",
         "DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS",
-        "DEC-20261207-DEV-001-PROGRAM-RELATIONS-AND-SCHEDULING-SYSTEM"
+        "DEC-20261207-DEV-001-PROGRAM-RELATIONS-AND-SCHEDULING-SYSTEM",
+        "DEC-20261208-PS-A7-CONSULTATION-TIMING-CONFIGURATION"
       ],
       "dependencies": ["WI-P2-927-GOVERNANCE-MODERNIZATION-CONTROL"],
       "acceptance_criteria": [
@@ -3149,7 +3151,10 @@
         "20261224040000_dev_001_p3_cancellation_time_change_context",
         "20261224050000_dev_001_p3_attorney_time_change_reads",
         "20261225010000_dev_001_final_retest_corrections",
-        "20261226010000_dev_001_performance_batched_reads"
+        "20261226010000_dev_001_performance_batched_reads",
+        "20261227010000_dev_001_ps_a7_timing_configuration_step1",
+        "20261227030000_dev_001_ps_a7_timing_configuration_step2_gate",
+        "20261227020000_dev_001_ps_a7_timing_view_cutoff"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

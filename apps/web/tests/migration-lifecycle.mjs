@@ -133,9 +133,20 @@ export function assertTailThenRegistered(tail, known, ownLast) {
   const ordered = [...rows].sort((a, b) => a.sequence - b.sequence);
   const at = ordered.findIndex((row) => row.migration_id === anchor);
   assert.ok(at >= 0, `${anchor} is registered`);
-  const later = ordered.slice(at + 1);
+  // PS-A7 step 2 (the completeness gate) is applied only by the consultation
+  // timing proof; the other proofs apply every migration but that one.
+  const later = ordered
+    .slice(at + 1)
+    .filter(
+      (row) =>
+        !row.migration_id.includes("_ps_a7_timing_configuration_step2_gate"),
+    );
   assert.deepEqual(
-    tail.slice(known.length),
+    tail
+      .slice(known.length)
+      .filter(
+        (file) => !file.includes("_ps_a7_timing_configuration_step2_gate"),
+      ),
     later.map((row) => path.basename(row.artifact_path)),
     "every later migration is exactly the register's later migrations, in order",
   );

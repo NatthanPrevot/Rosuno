@@ -440,7 +440,15 @@ function applyMigrations() {
   sql(fixtureFor(DB), "postgres");
   sql(fixtureFor(BASE_DB), "postgres");
   sql(fixtureFor(INVENTORY_DB), "postgres");
-  report.migrations.notices = applyMigrationsTo(DB, files);
+  // PS-A7 step 2 (the completeness gate) is applied only by the consultation
+  // timing proof: this proof's synthetic jurisdictions are as they were when
+  // its commitments were made, before the gate.
+  report.migrations.notices = applyMigrationsTo(
+    DB,
+    files.filter(
+      (file) => !file.includes("_ps_a7_timing_configuration_step2_gate"),
+    ),
+  );
   applyMigrationsTo(BASE_DB, files.slice(0, own));
   applyMigrationsTo(INVENTORY_DB, files.slice(0, own + 1));
   report.migrations.applied = files.length;

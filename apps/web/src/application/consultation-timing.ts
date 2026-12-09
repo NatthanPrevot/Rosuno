@@ -199,6 +199,9 @@ export type TimingView = Readonly<Record<InstantColumn, number | null>> & {
   readonly proposed_by: (typeof PROPOSERS)[number] | null;
   readonly proposed_by_me: boolean | null;
   readonly viewer_role: ViewerRole;
+  // PS-A7: the Talk Now client cutoff, in seconds, frozen with the row (the
+  // earlier fixed 600 s when the database does not answer it).
+  readonly client_cutoff_seconds: number;
 };
 
 const nullableOf =
@@ -214,7 +217,33 @@ const nullableWhole = (value: unknown): value is number | null =>
 // One row of the timing view, or null when anything is unexpected (an extra
 // or missing column, an unknown value, an instant that is not one).
 export function readTimingView(row: unknown): TimingView | null {
-  const fields = readExact(row, TIMING_COLUMNS);
+  // PS-A7: client_cutoff_seconds is the one column a database without the
+  // configuration migration does not answer; the view reads either way.
+  let exact = row;
+  let cutoffSeconds: unknown = DEFAULT_TALK_NOW_CLIENT_CUTOFF_SECONDS;
+  if (
+    typeof row === "object" &&
+    row !== null &&
+    !Array.isArray(row) &&
+    "client_cutoff_seconds" in row
+  ) {
+    const { client_cutoff_seconds: answered, ...rest } = row as Record<
+      string,
+      unknown
+    >;
+    exact = rest;
+    cutoffSeconds =
+      answered === null ? DEFAULT_TALK_NOW_CLIENT_CUTOFF_SECONDS : answered;
+  }
+  if (
+    typeof cutoffSeconds !== "number" ||
+    !Number.isInteger(cutoffSeconds) ||
+    cutoffSeconds < 1 ||
+    cutoffSeconds > 86400
+  ) {
+    return null;
+  }
+  const fields = readExact(exact, TIMING_COLUMNS);
   if (fields === null) {
     return null;
   }
@@ -270,6 +299,7 @@ export function readTimingView(row: unknown): TimingView | null {
     ...view,
     ...instants,
     server_now: Date.parse(serverNow as string),
+    client_cutoff_seconds: cutoffSeconds,
   }) as TimingView;
 }
 
@@ -280,9 +310,10 @@ export const isReference = (view: TimingView | null): view is TimingView =>
 // The one deadline window (the reference's joinWin, MAIN:3821-3842)
 // ---------------------------------------------------------------------------
 
-// TN-S1: the client may first join until 10 minutes after the readiness
-// (the code constant the database uses too; never a policy value).
-const TALK_NOW_CLIENT_CUTOFF_MS = 600_000;
+// PS-A7: the client may first join until the configured cutoff after the
+// readiness (frozen with the row; 10 minutes where the database does not
+// answer it, the figure that applied before the configuration existed).
+const DEFAULT_TALK_NOW_CLIENT_CUTOFF_SECONDS = 600;
 // TN-S1: a second opportunity shorter than this is announced as shorter.
 const SHORT_SECOND_MS = 120_000;
 
@@ -359,7 +390,7 @@ function talkNowJoinBy(view: TimingView): number | null {
   }
   return view.readiness_at === null
     ? null
-    : view.readiness_at + TALK_NOW_CLIENT_CUTOFF_MS;
+    : view.readiness_at + view.client_cutoff_seconds * 1000;
 }
 
 const windowOf = (

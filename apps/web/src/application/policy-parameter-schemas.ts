@@ -539,6 +539,14 @@ export const MODEL_S_KEYS: readonly string[] = Object.freeze([
 
 // DEV-001 release 6 staging fixes (P2): the consultation timing group, all
 // or nothing (the database validator's own rule).
+// PS-A7: the Talk Now timing keys (each optional at approval).
+export const TALK_NOW_TIMING_KEYS: readonly string[] = Object.freeze([
+  "talk_now_grace_seconds",
+  "talk_now_arrival_seconds",
+  "talk_now_second_opportunity_seconds",
+  "talk_now_client_cutoff_seconds",
+]);
+
 export const CONSULTATION_TIMING_KEYS: readonly string[] = Object.freeze([
   "consultation_auto_start_seconds",
   "consultation_absence_report_seconds",
@@ -681,6 +689,51 @@ const SCHEDULING: ParameterSchema = {
       ),
       hint: "While a client waits for a late attorney, the attorney's time after the booking stays protected this long after the client's connection is lost.",
     },
+    // PS-A7 (the consultation timing configuration, section 2.3): the Talk
+    // Now joining terms, each optional here (a jurisdiction offers
+    // consultations only when its whole timing configuration is present), the
+    // grace no later than the arrival deadline. Capture verification is
+    // capture_verification_seconds below.
+    {
+      ...optionalWhole(
+        "talk_now_grace_seconds",
+        "Talk Now: grace the client's room check shows from the moment the room opens",
+        0,
+        3600,
+        "seconds",
+      ),
+      hint: "The time remaining to join that the client sees when the room opens. Not later than the arrival deadline.",
+    },
+    {
+      ...optionalWhole(
+        "talk_now_arrival_seconds",
+        "Talk Now: arrival deadline after the room opens",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "The attorney and client must both arrive by this time after the room opens, or the Talk Now ends without a paid start.",
+    },
+    {
+      ...optionalWhole(
+        "talk_now_second_opportunity_seconds",
+        "Talk Now: length of a second opportunity",
+        0,
+        3600,
+        "seconds",
+      ),
+      hint: "How long a second opportunity to join lasts after the grace.",
+    },
+    {
+      ...optionalWhole(
+        "talk_now_client_cutoff_seconds",
+        "Talk Now: the client may first join until, after readiness",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "A client who hasn't joined by this time after readiness can no longer join.",
+    },
     // DEV-001 release 6 staging fixes (the UI/UX reconciliation corrections;
     // each optional: unset keeps today's behaviour).
     {
@@ -764,7 +817,7 @@ const SCHEDULING: ParameterSchema = {
         3600,
         "seconds",
       ),
-      hint: "Counted in the Talk Now fit before the next commitment; a capture not confirmed in this time opens a payment review. Unset: not counted, no review.",
+      hint: "Counted in the Talk Now fit before the next commitment, and the Talk Now capture verification term (PS-A7); a capture not confirmed in this time opens a payment review. Unset: the earlier 10 minutes, not counted in the fit, no review.",
     },
     {
       kind: "weekly_spans",
@@ -866,6 +919,13 @@ const SCHEDULING: ParameterSchema = {
       high: ["consultation_first_join_cutoff_seconds"],
       message:
         "The client's absence can't be recorded later than the first-join cut-off.",
+    },
+    // PS-A7: the Talk Now grace is not longer than the arrival deadline.
+    {
+      kind: "order",
+      low: ["talk_now_grace_seconds"],
+      high: ["talk_now_arrival_seconds"],
+      message: "The Talk Now grace can't be longer than the arrival deadline.",
     },
     ...MODEL_S_KEYS.flatMap((key): Rule[] =>
       [...MODEL_S_KEYS, "scheduled_minimum_response_seconds"]

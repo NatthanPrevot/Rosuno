@@ -568,7 +568,13 @@ function teardown() {
 function applyMigrations() {
   const files = fs
     .readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith(".sql"))
+    .filter(
+      (f) =>
+        f.endsWith(".sql") &&
+        // PS-A7 step 2 (the completeness gate) is applied only by the consultation
+        // timing proof: this proof's commitments predate it.
+        !f.includes("_ps_a7_timing_configuration_step2_gate"),
+    )
     .sort();
   // The fourteen historical migrations and the single P3-904 correction,
   // followed only by later migrations registered in the migration register
@@ -1705,6 +1711,10 @@ function probes() {
           "attorney_withdraw_flagged_claim:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_withdraw_practice_area_request:v",
+          // DEV-001 performance pass re-pin (20261226010000): the attorney's own
+          // workspace digest (authenticated, aal2), stable, which reads only
+          // the attorney's own rows and writes nothing.
+          "attorney_workspace_stamp:s",
           // MVP-001 S2 re-pin (20261118040000, PS-A4): the authentication-
           // abuse decision functions (service_role only), which write only
           // their own counters and security audit events, no M4 relation.

@@ -157,6 +157,10 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
         consultation_client_absence_evidence_seconds: 600,
         consultation_first_join_cutoff_seconds: 900,
         consultation_waiting_tolerance_seconds: 120,
+        talk_now_grace_seconds: 120,
+        talk_now_arrival_seconds: 600,
+        talk_now_second_opportunity_seconds: 120,
+        talk_now_client_cutoff_seconds: 600,
         reschedule_minimum_response_seconds: 300,
         scheduled_response_hours: {
           mon: [["08:00", "20:00"]],
