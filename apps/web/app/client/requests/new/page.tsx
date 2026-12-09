@@ -111,6 +111,13 @@ import {
 import { ModalityIcon } from "../../../../src/presentation/client-account.tsx";
 import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
 import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
+import { resolveVoiceMemo } from "../../../../src/application/voice-memo.ts";
+import { VOICE_MEMO_SOURCES } from "../../../../src/infrastructure/resources/protected-resource-adapter.ts";
+import { VOICE_MEMO_NOT_CONFIGURED } from "../../../../src/presentation/voice-memo-labels.ts";
+import {
+  VoiceMemoPlayer,
+  VoiceMemoRecorder,
+} from "../../intakes/[intake]/forms.tsx";
 import { DEVELOPMENT_TEST_POLICY_NOTE } from "../../../../src/presentation/development-test-policy.ts";
 import {
   Alert,
@@ -467,6 +474,60 @@ function ReviewChooser({
   );
 }
 
+// DEV-001 (Request.dc.html "Voice memo", optional): recorded right in the
+// review and kept with the client's legal matter (the same memo the matter
+// page shows). Without a matter, with the recording not configured or closed,
+// the section says so and nothing is offered.
+async function RequestVoiceMemo({
+  intakeId,
+}: {
+  readonly intakeId: string | null;
+}) {
+  const memo =
+    intakeId === null
+      ? null
+      : await resolveVoiceMemo(VOICE_MEMO_SOURCES, intakeId);
+  return (
+    <div className="rz-rq-memo">
+      <div className="row between">
+        <span className="sm l-fw600">
+          Voice memo <span className="opt-t">Optional</span>
+        </span>
+      </div>
+      {memo === null || memo.status !== "ready" ? (
+        <p className="xs subtle l-mt6">
+          {memo === null
+            ? "Choose your legal matter to add a voice memo."
+            : "The voice memo can’t be shown right now."}
+        </p>
+      ) : (
+        <div className="stack l-g10 l-mt8">
+          {memo.memo === null ? null : (
+            <>
+              <p className="xs subtle">
+                {memo.memo.durationSeconds === null
+                  ? "Your voice memo is saved with your legal matter."
+                  : `Your voice memo of ${memo.memo.durationSeconds} seconds is saved with your legal matter.`}
+              </p>
+              <VoiceMemoPlayer resourceId={memo.memo.resourceId} />
+            </>
+          )}
+          {memo.recording.kind === "open" ? (
+            <VoiceMemoRecorder
+              intakeId={memo.intakeId}
+              maxSeconds={memo.recording.maxSeconds}
+              surface="request"
+            />
+          ) : null}
+          {memo.recording.kind === "not-configured" ? (
+            <p className="xs subtle">{VOICE_MEMO_NOT_CONFIGURED}</p>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default async function RequestReviewPage({
   searchParams,
 }: {
@@ -815,28 +876,9 @@ export default async function RequestReviewPage({
                 {quote === null || quote.status !== "priced" ? null : (
                   <section className="panel l-p24-26" aria-label="Your message">
                     <RequestMessageField messageMaximum={view.messageMaximum} />
-                    <div className="rz-rq-memo">
-                      <div className="row between">
-                        <span className="sm l-fw600">
-                          Voice memo{" "}
-                          <span className="opt-t">
-                            Optional · with your legal matter
-                          </span>
-                        </span>
-                      </div>
-                      <p className="xs subtle l-mt6">
-                        A voice memo is kept with your legal matter, where you
-                        can record one.{" "}
-                        {matter === null ? null : (
-                          <AppLink
-                            className="link xs"
-                            href={`/client/intakes/${matter.intakeId}`}
-                          >
-                            Open your legal matter
-                          </AppLink>
-                        )}
-                      </p>
-                    </div>
+                    <RequestVoiceMemo
+                      intakeId={matter === null ? null : matter.intakeId}
+                    />
                   </section>
                 )}
               </div>

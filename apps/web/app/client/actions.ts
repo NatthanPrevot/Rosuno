@@ -209,6 +209,10 @@ export async function uploadVoiceMemoAction(
     if (isUuid(intake)) {
       revalidatePath(`/client/intakes/${intake}`);
     }
+    // DEV-001: a memo recorded in a request's review also refreshes the review.
+    if (formData.get("surface") === "request") {
+      revalidatePath("/client/requests/new");
+    }
   }
   return state;
 }

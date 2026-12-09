@@ -354,9 +354,12 @@ type RecorderPhase =
 export function VoiceMemoRecorder({
   intakeId,
   maxSeconds,
+  surface = "intake",
 }: {
   readonly intakeId: string;
   readonly maxSeconds: number;
+  // DEV-001: where the recorder is drawn; a request's review also refreshes.
+  readonly surface?: "intake" | "request";
 }) {
   const [state, dispatch, pending] = useActionState(
     uploadVoiceMemoAction,
@@ -452,6 +455,7 @@ export function VoiceMemoRecorder({
     }
     const formData = new FormData();
     formData.set("intake", intakeId);
+    formData.set("surface", surface);
     formData.set("recording", blob, "voice-memo");
     startTransition(() => dispatch(formData));
   }
