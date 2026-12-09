@@ -186,6 +186,8 @@ begin
         and (m.active_until is null or m.active_until > clock_timestamp())
     ), '[]'::jsonb),
     'policies', v_policies,
+    -- Readiness: whether consultations are offered in this jurisdiction now (the PS-A7 gate's own predicate).
+    'timing_ready', public.consultation_timing_configured(p_jurisdiction_id, clock_timestamp()),
     'practice_areas', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', x.id, 'name', x.name, 'active', x.active, 'authorised', x.authorised, 'open_requests', x.open_requests,

@@ -556,6 +556,14 @@ export function JurisdictionManagementPage({
                         .join(", ")
                   : "Shown to holders of the policy configuration permission",
               ],
+              [
+                "Consultations",
+                management.timingReady === null
+                  ? "Not shown"
+                  : management.timingReady
+                    ? "Offered: the timing configuration is complete"
+                    : "Not offered: the timing configuration is incomplete. Add or complete a Scheduling version here, or a platform default.",
+              ],
             ]}
           />
           <Note>

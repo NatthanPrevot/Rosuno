@@ -676,6 +676,9 @@ export type JurisdictionManagement = {
   readonly modes: readonly ManagedMode[];
   readonly policies: readonly ManagedPolicy[];
   readonly areas: readonly ManagedArea[];
+  // Whether consultations are offered here now (the timing gate's answer);
+  // null when an older database does not report it.
+  readonly timingReady: boolean | null;
 };
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -807,7 +810,22 @@ export function readManagement(
   value: unknown,
   jurisdictionId: string,
 ): JurisdictionManagement | null {
-  const f = readExact(value, [
+  // timing_ready is optional (a database before the platform defaults
+  // migration does not report it); it is read first and stripped, so the
+  // exact-keys check still guards every other key.
+  let timingReady: boolean | null = null;
+  let exact: unknown = value;
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const { timing_ready: raw, ...rest } = value as Record<string, unknown>;
+    if (raw !== undefined) {
+      if (typeof raw !== "boolean") {
+        return null;
+      }
+      timingReady = raw;
+    }
+    exact = rest;
+  }
+  const f = readExact(exact, [
     "jurisdiction",
     "overview",
     "capabilities",
@@ -880,6 +898,7 @@ export function readManagement(
     modes: readModes,
     policies: readPolicies,
     areas: readAreas,
+    timingReady,
   });
 }
 

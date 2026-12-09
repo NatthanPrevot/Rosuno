@@ -52,3 +52,16 @@ test("PD-5. a Talk Now price is shown held no longer than its payment plus respo
   );
   assert.match(page, /heldSeconds\(quote\.validitySeconds\)/);
 });
+
+test("PD-6. the management read reports consultation readiness through the gate's own predicate", () => {
+  assert.match(
+    sql,
+    /'timing_ready', public\.consultation_timing_configured\(p_jurisdiction_id, clock_timestamp\(\)\)/,
+  );
+  const reader = readFileSync(
+    new URL("../src/application/staff-catalogs.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(reader, /timing_ready: raw/);
+  assert.match(reader, /timingReady,\n/);
+});
