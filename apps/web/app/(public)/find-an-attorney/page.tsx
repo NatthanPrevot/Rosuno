@@ -57,6 +57,7 @@ import {
   moneyText,
 } from "../../../src/presentation/request-labels.ts";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
+import { bookmarksFor } from "../../saved-bookmarks.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { siteSessionFor } from "../../site-session.ts";
 import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
@@ -235,6 +236,7 @@ export default async function FindAnAttorneyPage({
     );
   }
   const results = view.results;
+  const bookmarks = await bookmarksFor(shell);
   const jurisdiction =
     view.jurisdictions.find((option) => option.id === query.jurisdictionId) ??
     null;
@@ -463,6 +465,19 @@ export default async function FindAnAttorneyPage({
                       profileHref={profilePathFor(entry.attorneyId, seen)}
                       lengths={view.options?.durations ?? null}
                       rating={view.ratings.get(entry.attorneyId) ?? null}
+                      bookmark={bookmarks(
+                        "card",
+                        entry.attorneyId,
+                        jurisdiction.id,
+                        entry.displayName,
+                        directoryPathOf({
+                          jurisdictionId: jurisdiction.id,
+                          practiceAreaId: query.practiceAreaId,
+                          availability: query.availability,
+                          page: results.page,
+                          refinements: query.refinements,
+                        }),
+                      )}
                     />
                   );
                 })}

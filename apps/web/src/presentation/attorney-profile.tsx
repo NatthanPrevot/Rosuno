@@ -238,6 +238,7 @@ export function AttorneyProfile({
   booking,
   frame = booking === null ? "preview" : "page",
   portrait = null,
+  bookmark = null,
 }: {
   readonly content: AttorneyProfileContent;
   // The caller's own title element (the page's h1, or the preview's).
@@ -251,6 +252,9 @@ export function AttorneyProfile({
   // DEV-001 release 6 (pass 18a): the editor's preview of a photo chosen
   // but not saved yet (a private canvas), in place of the portrait.
   readonly portrait?: ReactNode;
+  // DEV-001 (Saved attorneys): the Save control for a client (or a sign-in
+  // link for a visitor), beside the reviews' rating; none in the preview.
+  readonly bookmark?: ReactNode;
 }) {
   const preview = booking === null;
   const name = content.name;
@@ -325,27 +329,30 @@ export function AttorneyProfile({
                 {content.headline}
               </p>
             )}
-            {reviews === null ? null : (
+            {reviews === null && (preview || bookmark === null) ? null : (
               <div className="row l-g14-mt12-fwrwrap">
-                <a
-                  className="rev link"
-                  href="#pm-reviews"
-                  aria-label={
-                    reviews.average === null
-                      ? `${reviews.count} published ${reviews.count === 1 ? "review" : "reviews"}`
-                      : `Average rating ${reviews.average.toFixed(1)} of 5 from ${reviews.count} published ${reviews.count === 1 ? "review" : "reviews"}`
-                  }
-                >
-                  {reviews.average === null ? null : (
-                    <>
-                      <StarIcon />
-                      {reviews.average.toFixed(1)}
-                    </>
-                  )}
-                  <span>
-                    {`${reviews.average === null ? "" : "· "}${reviews.count} ${reviews.count === 1 ? "review" : "reviews"}`}
-                  </span>
-                </a>
+                {reviews === null ? null : (
+                  <a
+                    className="rev link"
+                    href="#pm-reviews"
+                    aria-label={
+                      reviews.average === null
+                        ? `${reviews.count} published ${reviews.count === 1 ? "review" : "reviews"}`
+                        : `Average rating ${reviews.average.toFixed(1)} of 5 from ${reviews.count} published ${reviews.count === 1 ? "review" : "reviews"}`
+                    }
+                  >
+                    {reviews.average === null ? null : (
+                      <>
+                        <StarIcon />
+                        {reviews.average.toFixed(1)}
+                      </>
+                    )}
+                    <span>
+                      {`${reviews.average === null ? "" : "· "}${reviews.count} ${reviews.count === 1 ? "review" : "reviews"}`}
+                    </span>
+                  </a>
+                )}
+                {preview ? null : bookmark}
               </div>
             )}
           </div>

@@ -54,6 +54,7 @@ import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/i
 import { AppLink } from "../../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
+import { bookmarksFor } from "../../../saved-bookmarks.tsx";
 import { siteSessionFor } from "../../../site-session.ts";
 import {
   ProfileScreen,
@@ -78,6 +79,7 @@ export default async function AttorneyProfilePage({
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   // DEV-001 pass 15c: a staff member's header offers the staff workspace.
   const session = await siteSessionFor(shell);
+  const bookmarks = await bookmarksFor(shell);
   return (
     <SitePage session={session} signOut={signOut}>
       <section className="wrap pg l-pt28 rz-section-end rz-profile">
@@ -85,6 +87,9 @@ export default async function AttorneyProfilePage({
           attorney={attorney}
           query={query}
           frame="page"
+          bookmark={(attorneyId, jurisdictionId, name, path) =>
+            bookmarks("profile", attorneyId, jurisdictionId, name, path)
+          }
           before={(name, directoryHref) => (
             <nav className="crumbs" aria-label="Breadcrumb">
               <AppLink href="/">Home</AppLink>

@@ -868,6 +868,39 @@
 .rz .save.on svg {
   fill: currentColor;
 }
+.rz .save:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* DEV-001 (Saved attorneys): what a refused save says, beside the control. */
+.rz .save-note:empty {
+  display: none;
+}
+.rz .save-note {
+  position: absolute;
+  top: 48px;
+  right: 10px;
+  z-index: 2;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink);
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--line-3),
+    var(--e2);
+}
+.rz .save-note.inline {
+  position: static;
+  max-width: none;
+  padding: 0;
+  margin-left: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
 .acard .portrait {
   cursor: pointer;
 }

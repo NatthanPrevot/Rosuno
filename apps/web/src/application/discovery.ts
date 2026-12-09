@@ -293,7 +293,7 @@ export type FilterOption = {
   readonly name: string;
 };
 
-function isText(value: unknown, max: number): value is string {
+export function isText(value: unknown, max: number): value is string {
   return (
     typeof value === "string" &&
     value.trim() !== "" &&
@@ -311,7 +311,7 @@ function isLongText(value: unknown, max: number): value is string {
   );
 }
 
-function isYears(value: unknown): value is number | null {
+export function isYears(value: unknown): value is number | null {
   return (
     value === null ||
     (Number.isSafeInteger(value) &&
@@ -320,7 +320,7 @@ function isYears(value: unknown): value is number | null {
   );
 }
 
-function isNameList(value: unknown, max: number): value is string[] {
+export function isNameList(value: unknown, max: number): value is string[] {
   return (
     Array.isArray(value) &&
     value.length <= max &&
@@ -879,7 +879,7 @@ async function directoryPage(
   return { entries: Object.freeze(entries) };
 }
 
-async function offerOptionsOf(
+export async function offerOptionsOf(
   reads: DiscoveryReads,
   jurisdictionId: string,
 ): Promise<OfferOptions | null> {
@@ -913,7 +913,7 @@ function refinementsOffered(
   );
 }
 
-async function cardDetailsOf(
+export async function cardDetailsOf(
   reads: DiscoveryReads,
   jurisdictionId: string,
   attorneyIds: readonly string[],
@@ -952,7 +952,7 @@ async function cardDetailsOf(
 // available now with their Talk Now lengths (one public read each, in
 // parallel); a length read that fails leaves that card's lengths unread
 // (null), never invented.
-async function withTalkLengths(
+export async function withTalkLengths(
   reads: DiscoveryReads,
   jurisdictionId: string,
   entries: readonly {
@@ -1006,7 +1006,7 @@ function readCardRating(
   return Object.freeze({ attorneyId, count: count as number, average });
 }
 
-async function cardRatingsOf(
+export async function cardRatingsOf(
   reads: DiscoveryReads,
   jurisdictionId: string,
   attorneyIds: readonly string[],

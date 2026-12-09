@@ -41,6 +41,7 @@ export type ClientArea =
   | "consultations"
   | "matters"
   | "payments"
+  | "saved"
   | "profile"
   | "settings"
   | "help";
@@ -51,8 +52,7 @@ export type ClientAccountLink = {
   readonly label: string;
 };
 
-// The design's account navigation, in its order. "Saved attorneys" is not
-// offered: no saved-attorney record exists.
+// The design's account navigation, in its order.
 export const CLIENT_ACCOUNT_NAVIGATION: readonly ClientAccountLink[] =
   Object.freeze([
     { area: "overview", href: "/client", label: "Overview" },
@@ -63,6 +63,7 @@ export const CLIENT_ACCOUNT_NAVIGATION: readonly ClientAccountLink[] =
     },
     { area: "matters", href: "/client/intakes", label: "Legal matters" },
     { area: "payments", href: "/client/payments", label: "Payments" },
+    { area: "saved", href: "/client/saved", label: "Saved attorneys" },
     { area: "profile", href: "/client/settings", label: "My profile" },
     {
       area: "settings",
@@ -149,6 +150,11 @@ const NAVIGATION_SHAPES: Readonly<Record<ClientArea, readonly StrokeShape[]>> =
     payments: [
       { x: 2.5, y: 5.5, width: 19, height: 13, rx: 2.5 },
       { d: "M2.5 10h19M6.5 15h4" },
+    ],
+    saved: [
+      {
+        d: "M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.2L5.5 21V4.5a1 1 0 0 1 1-1z",
+      },
     ],
     profile: [
       { cx: 12, cy: 8.5, r: 3.5 },

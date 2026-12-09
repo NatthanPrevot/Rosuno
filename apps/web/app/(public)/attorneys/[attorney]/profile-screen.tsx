@@ -109,6 +109,7 @@ export async function ProfileScreen({
   close,
   unavailable,
   before,
+  bookmark,
 }: {
   readonly attorney: string;
   readonly query: ProfileQuery;
@@ -122,6 +123,15 @@ export async function ProfileScreen({
   // What the page draws above the profile (its breadcrumb), with the
   // attorney's name and the directory the profile was opened from.
   readonly before?: (name: string, directoryHref: string) => ReactNode;
+  // DEV-001 (Saved attorneys): the Save control for the attorney in the
+  // jurisdiction the profile shows, drawn by the caller that knows who is
+  // looking (a client, a visitor to sign in, or nobody).
+  readonly bookmark?: (
+    attorneyId: string,
+    jurisdictionId: string,
+    name: string,
+    path: string,
+  ) => ReactNode;
 }) {
   const { jurisdiction, ...seen } = query;
   // DEV-001 release 6 staging fixes (L1): a direct link resolves to the
@@ -228,6 +238,16 @@ export async function ProfileScreen({
         frame={frame}
         titleId={frame === "modal" ? "profile-dialog-title" : "profile-title"}
         title={title(name)}
+        bookmark={
+          bookmark === undefined || jurisdictionId === null
+            ? null
+            : bookmark(
+                attorney,
+                jurisdictionId,
+                name,
+                `/attorneys/${attorney}?jurisdiction=${jurisdictionId}`,
+              )
+        }
         content={{
           name,
           headline: profile.headline,

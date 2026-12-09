@@ -118,6 +118,11 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/reviews/actions.ts",
     "app/client/reviews/forms.tsx",
     "app/client/reviews/page.tsx",
+    // DEV-001 (Saved attorneys): the client's saved list, its bookmark
+    // action and control.
+    "app/client/saved/actions.ts",
+    "app/client/saved/page.tsx",
+    "app/client/saved/save-button.tsx",
     // DEV-001 release 6 staging fixes (P4): the client's own time zone
     // actions (a server action module) and chooser (a client module).
     "app/client/settings/actions.ts",
@@ -152,6 +157,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/requests/new/forms.tsx",
     "app/client/complaints/forms.tsx",
     "app/client/reviews/forms.tsx",
+    // DEV-001 (Saved attorneys): the bookmark control.
+    "app/client/saved/save-button.tsx",
     // MVP-001 S11 PS-A6.
     "app/client/privacy/forms.tsx",
     // DEV-001 pass 10.
@@ -170,6 +177,7 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/consultations/page.tsx",
     "app/client/complaints/page.tsx",
     "app/client/reviews/page.tsx",
+    "app/client/saved/page.tsx",
     "app/client/messages/page.tsx",
     "app/client/payments/page.tsx",
     "app/client/privacy/page.tsx",

@@ -14,6 +14,10 @@
 
 import { connection } from "next/server";
 
+import { bookmarksFor } from "../../../saved-bookmarks.tsx";
+import { getShellView } from "../../../../src/application/shell.ts";
+import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
+
 import {
   ProfileScreen,
   ProfileUnavailable,
@@ -34,12 +38,18 @@ export default async function AttorneyProfileDialog({
   await connection();
   const { attorney } = await params;
   const query = await searchParams;
+  const bookmarks = await bookmarksFor(
+    await getShellView(SUPABASE_SERVER_SESSION_SOURCE),
+  );
   return (
     <ProfileModal>
       <ProfileScreen
         attorney={attorney}
         query={query}
         frame="modal"
+        bookmark={(attorneyId, jurisdictionId, name, path) =>
+          bookmarks("profile", attorneyId, jurisdictionId, name, path)
+        }
         close={<ProfileClose />}
         title={(name) => (
           <h2 className="h2 l-fs32-mt12" id="profile-dialog-title">
