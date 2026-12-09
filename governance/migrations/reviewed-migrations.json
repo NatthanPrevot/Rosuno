@@ -4451,12 +4451,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4483,12 +4479,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4497,9 +4489,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may drop staff_marketplace_analytics.",
-      "depends_on": [
-        "20261228010000_dev_001_saved_attorneys"
-      ]
+      "depends_on": ["20261228010000_dev_001_saved_attorneys"]
     },
     {
       "migration_id": "20261228030000_dev_001_saved_payment_methods",
@@ -4515,12 +4505,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4529,9 +4515,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may drop the saved payment method relations and functions; the provider's saved payment methods are not touched.",
-      "depends_on": [
-        "20261228020000_dev_001_marketplace_analytics"
-      ]
+      "depends_on": ["20261228020000_dev_001_marketplace_analytics"]
     },
     {
       "migration_id": "20261229010000_dev_001_booking_materials",
@@ -4547,12 +4531,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4561,9 +4541,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may drop the booking materials relations and functions and restore the earlier bodies of resource_finalize_upload, resource_abandon_upload and resource_authorize_access.",
-      "depends_on": [
-        "20261228030000_dev_001_saved_payment_methods"
-      ]
+      "depends_on": ["20261228030000_dev_001_saved_payment_methods"]
     },
     {
       "migration_id": "20261229020000_dev_001_booking_saved_card",
@@ -4579,12 +4557,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4593,9 +4567,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may drop payment_checkout_customer.",
-      "depends_on": [
-        "20261229010000_dev_001_booking_materials"
-      ]
+      "depends_on": ["20261229010000_dev_001_booking_materials"]
     },
     {
       "migration_id": "20261229030000_dev_001_business_analytics",
@@ -4611,12 +4583,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4625,9 +4593,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may drop staff_business_analytics.",
-      "depends_on": [
-        "20261229020000_dev_001_booking_saved_card"
-      ]
+      "depends_on": ["20261229020000_dev_001_booking_saved_card"]
     },
     {
       "migration_id": "20261229040000_dev_001_document_policy_removal",
@@ -4643,12 +4609,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4657,9 +4619,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies of the replaced functions and drop the document policy and removal relations; the retained removal records are not deleted by a rollback without a separately authorized decision.",
-      "depends_on": [
-        "20261229030000_dev_001_business_analytics"
-      ]
+      "depends_on": ["20261229030000_dev_001_business_analytics"]
     },
     {
       "migration_id": "20261229050000_dev_001_review_reports",
@@ -4675,12 +4635,8 @@
         "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
         "MASTER-BLUEPRINT-V1-LOCKED"
       ],
-      "work_item_refs": [
-        "WI-P2-DEV-001-ENGINEERING-PROGRAM"
-      ],
-      "decision_refs": [
-        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM"
-      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
       "release_refs": [],
       "reviewed": false,
       "reviewed_by": "pending designated human PR review",
@@ -4689,9 +4645,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may drop the review report relation and its functions; retained reports are not deleted without a separately authorized decision.",
-      "depends_on": [
-        "20261229040000_dev_001_document_policy_removal"
-      ]
+      "depends_on": ["20261229040000_dev_001_document_policy_removal"]
     }
   ]
 }

@@ -213,7 +213,11 @@ export function BusinessSection({
         />
       </Metrics>
       <PanelGrid>
-        <Panel id="analytics-trend-requests-title" title="Requests per day" place="s6">
+        <Panel
+          id="analytics-trend-requests-title"
+          title="Requests per day"
+          place="s6"
+        >
           <TrendChart
             label={`Requests per day over ${rangeLabel}`}
             unit="requests"
@@ -239,9 +243,15 @@ export function BusinessSection({
             <thead>
               <tr>
                 <th scope="col">Step</th>
-                <th scope="col" className="r">Count</th>
-                <th scope="col" className="r">Of requested</th>
-                <th scope="col" className="r">Previous period</th>
+                <th scope="col" className="r">
+                  Count
+                </th>
+                <th scope="col" className="r">
+                  Of requested
+                </th>
+                <th scope="col" className="r">
+                  Previous period
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -266,14 +276,22 @@ export function BusinessSection({
             </tbody>
           </table>
         </Panel>
-        <Panel id="analytics-outcomes-title" title="Request outcomes" place="s6">
+        <Panel
+          id="analytics-outcomes-title"
+          title="Request outcomes"
+          place="s6"
+        >
           <table className="st-cov" id="analytics-outcomes">
             <caption>Request outcomes against the previous period</caption>
             <thead>
               <tr>
                 <th scope="col">Outcome</th>
-                <th scope="col" className="r">This period</th>
-                <th scope="col" className="r">Previous</th>
+                <th scope="col" className="r">
+                  This period
+                </th>
+                <th scope="col" className="r">
+                  Previous
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -286,8 +304,12 @@ export function BusinessSection({
               ))}
               <tr>
                 <th scope="row">Attorneys who accepted</th>
-                <td className="r num">{at("attorneys", "current", "accepting")}</td>
-                <td className="r num">{at("attorneys", "previous", "accepting")}</td>
+                <td className="r num">
+                  {at("attorneys", "current", "accepting")}
+                </td>
+                <td className="r num">
+                  {at("attorneys", "previous", "accepting")}
+                </td>
               </tr>
               <tr>
                 <th scope="row">Clients who requested</th>
@@ -308,7 +330,9 @@ export function BusinessSection({
               <thead>
                 <tr>
                   <th scope="col">Jurisdiction</th>
-                  <th scope="col" className="r">Requests</th>
+                  <th scope="col" className="r">
+                    Requests
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -346,26 +370,38 @@ export function BusinessSection({
                     title={`Captured payments (${currency})`}
                     place="s6"
                   >
-                    <table className="st-cov" id={`analytics-finance-${currency}`}>
+                    <table
+                      className="st-cov"
+                      id={`analytics-finance-${currency}`}
+                    >
                       <caption>Financial performance in {currency}</caption>
                       <thead>
                         <tr>
                           <th scope="col">Measure</th>
-                          <th scope="col" className="r">This period</th>
-                          <th scope="col" className="r">Previous</th>
+                          <th scope="col" className="r">
+                            This period
+                          </th>
+                          <th scope="col" className="r">
+                            Previous
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr>
                           <th scope="row">Captured</th>
                           <td className="r num">{money(captured, currency)}</td>
-                          <td className="r num">{money(capturedBefore, currency)}</td>
+                          <td className="r num">
+                            {money(capturedBefore, currency)}
+                          </td>
                         </tr>
                         <tr>
                           <th scope="row">Platform fee</th>
                           <td className="r num">{money(fee, currency)}</td>
                           <td className="r num">
-                            {money(figures.previous.platform_fee ?? 0, currency)}
+                            {money(
+                              figures.previous.platform_fee ?? 0,
+                              currency,
+                            )}
                           </td>
                         </tr>
                         <tr>
@@ -378,21 +414,27 @@ export function BusinessSection({
                         <tr>
                           <th scope="row">Captured payments</th>
                           <td className="r num">{payments}</td>
-                          <td className="r num">{figures.previous.payments ?? 0}</td>
+                          <td className="r num">
+                            {figures.previous.payments ?? 0}
+                          </td>
                         </tr>
                         <tr>
                           <th scope="row">Average per payment</th>
                           <td className="r num">
                             {payments === 0
                               ? "—"
-                              : money(Math.round(captured / payments), currency)}
+                              : money(
+                                  Math.round(captured / payments),
+                                  currency,
+                                )}
                           </td>
                           <td className="r num">
                             {(figures.previous.payments ?? 0) === 0
                               ? "—"
                               : money(
                                   Math.round(
-                                    capturedBefore / (figures.previous.payments ?? 1),
+                                    capturedBefore /
+                                      (figures.previous.payments ?? 1),
                                   ),
                                   currency,
                                 )}

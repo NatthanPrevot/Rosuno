@@ -960,11 +960,18 @@ export type TrendPoint = Readonly<{ date: string; value: number }>;
 export type BusinessAnalytics = Readonly<{
   // section -> { current, previous } -> dimension -> count
   sections: Readonly<
-    Record<string, Readonly<{ current: BusinessPeriod; previous: BusinessPeriod }>>
+    Record<
+      string,
+      Readonly<{ current: BusinessPeriod; previous: BusinessPeriod }>
+    >
   >;
   requestsTrend: readonly TrendPoint[];
   completedTrend: readonly TrendPoint[];
-  byJurisdiction: readonly Readonly<{ id: string; name: string; value: number }>[];
+  byJurisdiction: readonly Readonly<{
+    id: string;
+    name: string;
+    value: number;
+  }>[];
   jurisdictionOptions: readonly Readonly<{ id: string; name: string }>[];
   // null: the caller reads no financial figures. Otherwise per currency.
   finance: Readonly<
@@ -1078,9 +1085,11 @@ export function readBusinessAnalytics(
         return null;
       }
       financeSeen = true;
-      (finance[dimension] ??= { current: {}, previous: {}, trend: [] }).trend.push(
-        { date: detail, value },
-      );
+      (finance[dimension] ??= {
+        current: {},
+        previous: {},
+        trend: [],
+      }).trend.push({ date: detail, value });
     } else if ((BUSINESS_FINANCE as readonly string[]).includes(section)) {
       if (
         (period !== "current" && period !== "previous") ||
@@ -1150,7 +1159,8 @@ export async function resolveBusinessAnalytics(
         : null;
     const rawPath = single(query.path);
     const path =
-      rawPath !== null && (BUSINESS_PATHS as readonly string[]).includes(rawPath)
+      rawPath !== null &&
+      (BUSINESS_PATHS as readonly string[]).includes(rawPath)
         ? (rawPath as BusinessPath)
         : null;
     const analytics = readBusinessAnalytics(

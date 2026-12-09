@@ -113,9 +113,7 @@ import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts
 import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { resolveVoiceMemo } from "../../../../src/application/voice-memo.ts";
 import { VOICE_MEMO_SOURCES } from "../../../../src/infrastructure/resources/protected-resource-adapter.ts";
-import {
-  resolveIntakeDocuments,
-} from "../../../../src/application/request-materials.ts";
+import { resolveIntakeDocuments } from "../../../../src/application/request-materials.ts";
 import { CLIENT_MATERIAL_SOURCES } from "../../../../src/infrastructure/workspaces/request-materials-adapter.ts";
 import { RequestDocuments } from "./materials-forms.tsx";
 import { SavedMethodsNote } from "./saved-methods-note.tsx";

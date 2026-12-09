@@ -118,9 +118,11 @@ export function setupSessionOf(body: unknown): SetupSessionView | null {
     return null;
   }
   const customer = isRecord(body.customer) ? body.customer.id : body.customer;
-  if (
-    !(customer === null || customer === undefined || isProviderReference(customer))
-  ) {
+  if (!(
+    customer === null ||
+    customer === undefined ||
+    isProviderReference(customer)
+  )) {
     return null;
   }
   const url = body.url;
@@ -152,9 +154,7 @@ export function setupSessionOf(body: unknown): SetupSessionView | null {
 }
 
 const customerIdOf = (body: unknown): string | null =>
-  isRecord(body) &&
-  body.object === "customer" &&
-  isProviderReference(body.id)
+  isRecord(body) && body.object === "customer" && isProviderReference(body.id)
     ? body.id
     : null;
 

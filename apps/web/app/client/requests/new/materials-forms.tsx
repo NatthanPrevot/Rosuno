@@ -92,10 +92,10 @@ function RemoveDocument({
   readonly intakeId: string;
   readonly document: IntakeDocument;
 }) {
-  const [state, action, pending] = useActionState<DocumentActionState, FormData>(
-    removeIntakeDocumentAction,
-    INITIAL_DOCUMENT_STATE,
-  );
+  const [state, action, pending] = useActionState<
+    DocumentActionState,
+    FormData
+  >(removeIntakeDocumentAction, INITIAL_DOCUMENT_STATE);
   const failed =
     state.status === "idle" || state.status === "removed" ? null : state;
   return (
@@ -107,7 +107,11 @@ function RemoveDocument({
         Remove
       </SubmitButton>
       {failed === null ? null : (
-        <Alert tone="warning" title="Couldn’t remove this document" role="alert">
+        <Alert
+          tone="warning"
+          title="Couldn’t remove this document"
+          role="alert"
+        >
           Refresh the page and try again.
         </Alert>
       )}

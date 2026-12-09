@@ -72,10 +72,7 @@ export const DEFAULT_DOCUMENT_LIMITS: DocumentLimits = Object.freeze({
   maxBytes: MAX_DOCUMENT_BYTES,
 });
 
-const isLimits = (
-  documents: unknown,
-  bytes: unknown,
-): documents is number =>
+const isLimits = (documents: unknown, bytes: unknown): documents is number =>
   Number.isSafeInteger(documents) &&
   (documents as number) >= 1 &&
   (documents as number) <= MAX_INTAKE_DOCUMENTS &&
@@ -258,7 +255,8 @@ export async function resolveIntakeDocuments(
       intakeId: verified.intakeId,
       documents: Object.freeze(documents),
       limits,
-      open: verified.state === "draft" && documents.length < limits.maxDocuments,
+      open:
+        verified.state === "draft" && documents.length < limits.maxDocuments,
       editable: verified.state === "draft",
     });
   } catch {
@@ -942,7 +940,10 @@ export async function resolveDocumentPolicy(
     }
     return Object.freeze({
       status: "ready",
-      limits: Object.freeze({ maxDocuments: documents, maxBytes: bytes as number }),
+      limits: Object.freeze({
+        maxDocuments: documents,
+        maxBytes: bytes as number,
+      }),
     });
   } catch {
     return UNAVAILABLE;

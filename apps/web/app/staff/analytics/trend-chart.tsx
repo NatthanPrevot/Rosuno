@@ -57,7 +57,12 @@ export function TrendChart({
           y1={TOP}
           y2={TOP}
         />
-        <text className="st-chart-text" x={LEFT - 6} y={TOP + 4} textAnchor="end">
+        <text
+          className="st-chart-text"
+          x={LEFT - 6}
+          y={TOP + 4}
+          textAnchor="end"
+        >
           {show(peak)}
         </text>
         <text

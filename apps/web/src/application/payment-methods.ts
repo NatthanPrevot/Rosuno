@@ -78,7 +78,10 @@ export type PaymentMethodPort = {
   // client_record_payment_customer(provider, ref): the reference now held.
   readonly recordCustomer: (reference: string) => Promise<unknown>;
   // client_begin_payment_method_setup(provider, session, consent version)
-  readonly begin: (sessionReference: string, consent: string) => Promise<unknown>;
+  readonly begin: (
+    sessionReference: string,
+    consent: string,
+  ) => Promise<unknown>;
   // client_complete_payment_method_setup(...)
   readonly complete: (
     sessionReference: string,
@@ -265,8 +268,9 @@ export type PaymentMethodActionState =
         | "unavailable";
     };
 
-const state = (status: Exclude<PaymentMethodActionState["status"], "redirect">) =>
-  Object.freeze({ status }) as PaymentMethodActionState;
+const state = (
+  status: Exclude<PaymentMethodActionState["status"], "redirect">,
+) => Object.freeze({ status }) as PaymentMethodActionState;
 
 // Starts the hosted setup after the client's explicit consent: the consent
 // field must be the one value the form submits, the provider customer is
@@ -281,7 +285,9 @@ export async function startPaymentMethodSetup(
     }
     const client = await verifiedClientOf(sources.clientIntake);
     if (!("clientId" in client)) {
-      return client.status === "denied" ? state("denied") : state("unavailable");
+      return client.status === "denied"
+        ? state("denied")
+        : state("unavailable");
     }
     const port = await portFrom(sources.port);
     const provider = sources.provider();
@@ -343,7 +349,9 @@ export async function finishPaymentMethodSetup(
   try {
     const client = await verifiedClientOf(sources.clientIntake);
     if (!("clientId" in client)) {
-      return client.status === "denied" ? state("denied") : state("unavailable");
+      return client.status === "denied"
+        ? state("denied")
+        : state("unavailable");
     }
     const port = await portFrom(sources.port);
     const provider = sources.provider();
@@ -413,7 +421,9 @@ export async function removePaymentMethod(
     }
     const client = await verifiedClientOf(sources.clientIntake);
     if (!("clientId" in client)) {
-      return client.status === "denied" ? state("denied") : state("unavailable");
+      return client.status === "denied"
+        ? state("denied")
+        : state("unavailable");
     }
     const port = await portFrom(sources.port);
     const provider = sources.provider();

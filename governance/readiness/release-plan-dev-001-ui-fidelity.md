@@ -28,16 +28,16 @@ Each step is an owner operation on the owner's word; the Builder applies nothing
 Migrations of this branch (all registered in `governance/migrations/reviewed-migrations.json`, sequence 163 to 170,
 `reviewed: false` until the designated human review):
 
-| Version | Purpose |
-|---|---|
-| 20261228010000 | saved attorneys |
-| 20261228020000 | marketplace analytics counts |
-| 20261228030000 | saved payment methods (provider-managed) |
-| 20261229010000 | booking materials (note, voice memo, documents, attorney disclosure gate) |
-| 20261229020000 | booking saved card (Checkout customer reference) |
-| 20261229030000 | business analytics (comparison, funnel, retention, trends, finance per currency) |
+| Version        | Purpose                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| 20261228010000 | saved attorneys                                                                                    |
+| 20261228020000 | marketplace analytics counts                                                                       |
+| 20261228030000 | saved payment methods (provider-managed)                                                           |
+| 20261229010000 | booking materials (note, voice memo, documents, attorney disclosure gate)                          |
+| 20261229020000 | booking saved card (Checkout customer reference)                                                   |
+| 20261229030000 | business analytics (comparison, funnel, retention, trends, finance per currency)                   |
 | 20261229040000 | document limits policy, client removal, resource-kind check correction (apply with 20261229010000) |
-| 20261229050000 | review reports (append-only), reported-reviews list |
+| 20261229050000 | review reports (append-only), reported-reviews list                                                |
 
 Every new table has row level security on and no API privileges; every function is EXECUTE for `authenticated`
 only (the guards for no API role). Each migration was applied to the local disposable database and exercised in

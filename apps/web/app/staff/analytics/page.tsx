@@ -236,10 +236,7 @@ export default async function MarketplaceAnalyticsPage({
         </Panel>
       </PanelGrid>
       <h2 className="st-h2">Provider health</h2>
-      <ListBox
-        label="Provider health"
-        columns={["Area", "Settings"]}
-      >
+      <ListBox label="Provider health" columns={["Area", "Settings"]}>
         {PROVIDER_AREAS.map((area) => {
           const label = PROVIDER_STATUS_LABELS[providers[area]];
           return (
