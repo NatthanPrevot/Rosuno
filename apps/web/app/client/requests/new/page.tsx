@@ -119,6 +119,7 @@ import {
 } from "../../../../src/application/request-materials.ts";
 import { CLIENT_MATERIAL_SOURCES } from "../../../../src/infrastructure/workspaces/request-materials-adapter.ts";
 import { RequestDocuments } from "./materials-forms.tsx";
+import { SavedMethodsNote } from "./saved-methods-note.tsx";
 import { VOICE_MEMO_NOT_CONFIGURED } from "../../../../src/presentation/voice-memo-labels.ts";
 import {
   VoiceMemoPlayer,
@@ -1030,6 +1031,7 @@ export default async function RequestReviewPage({
                           )}
                         </span>
                       </div>
+                      <SavedMethodsNote icon={<PayStepIcon />} />
                     </div>
                     <p className="xs subtle l-mt16">
                       {`Legal services are provided by ${name}, an independent attorney. Rosuno is a technology platform and doesn’t provide legal services. By sending, you agree to the `}

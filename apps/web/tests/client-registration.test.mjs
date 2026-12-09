@@ -3512,6 +3512,10 @@ const AUTHENTICATION_ABUSE_RPCS = Object.freeze({
 // other file names them, so no request-scoped or browser path can record a
 // provider observation.
 const PAYMENT_RECORDING_RPCS = Object.freeze({
+  // DEV-001 (saved card at booking): the one read-only call naming the
+  // provider customer a hosted payment page offers saved cards for.
+  payment_checkout_customer:
+    'await admin\n          .rpc("payment_checkout_customer", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(PAYMENT_CALL_DEADLINE_MS));',
   payment_job_context:
     'await admin\n          .rpc("payment_job_context", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(PAYMENT_CALL_DEADLINE_MS));',
   payment_record_operation:
@@ -5107,14 +5111,15 @@ function assertQuotaRpcContract(codes) {
   );
   assert.deepEqual(
     [...payment.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
-    ["jobContext", "recordOperation", "recordEvent"],
+    // DEV-001 (saved card at booking): and the customer lookup.
+    ["jobContext", "checkoutCustomer", "recordOperation", "recordEvent"],
   );
-  assert.equal(payment.match(/\.rpc\(/g).length, 3);
+  assert.equal(payment.match(/\.rpc\(/g).length, 4);
   assert.equal(
     payment.match(
       /\.abortSignal\(AbortSignal\.timeout\(PAYMENT_CALL_DEADLINE_MS\)\)/g,
     ).length,
-    3,
+    4,
   );
   assert.match(provisioning, /^const PAYMENT_CALL_DEADLINE_MS = 10_000;$/m);
   assert.match(

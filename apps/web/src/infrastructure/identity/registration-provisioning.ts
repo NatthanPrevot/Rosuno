@@ -582,6 +582,29 @@ export async function createPaymentRecorder(
         return null;
       }
     },
+    // DEV-001 (saved card at booking): the provider customer whose saved
+    // cards the hosted payment page offers (one read-only worker call).
+    checkoutCustomer: async (jobId) => {
+      if (!isUuid(jobId)) {
+        return "unknown";
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("payment_checkout_customer", { p_job_id: jobId })
+          .abortSignal(AbortSignal.timeout(PAYMENT_CALL_DEADLINE_MS));
+        if (error !== null) {
+          return "unknown";
+        }
+        if (data === null) {
+          return null;
+        }
+        return typeof data === "string" && isProviderReference(data)
+          ? data
+          : "unknown";
+      } catch {
+        return "unknown";
+      }
+    },
     recordOperation: async (jobId, observation) => {
       if (!isUuid(jobId) || !isObservation(observation)) {
         return "unknown";

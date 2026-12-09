@@ -30,6 +30,7 @@ import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { StrokeIcon } from "../../../../src/presentation/stroke-icon.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { AddPaymentMethodForm, RemovePaymentMethodForm } from "./forms.tsx";
+import { cardBrandLabel } from "../../../../src/presentation/card-labels.ts";
 
 export const metadata: Metadata = {
   title: "Payment methods",
@@ -58,19 +59,7 @@ const NOTES: Readonly<
   },
 });
 
-const BRANDS: Readonly<Record<string, string>> = Object.freeze({
-  visa: "Visa",
-  mastercard: "Mastercard",
-  amex: "American Express",
-  discover: "Discover",
-  diners: "Diners Club",
-  jcb: "JCB",
-  unionpay: "UnionPay",
-});
-
-const brandName = (brand: string) =>
-  BRANDS[brand] ??
-  brand.charAt(0).toUpperCase() + brand.slice(1).replaceAll("_", " ");
+const brandName = cardBrandLabel;
 
 const expiry = (month: number, year: number) =>
   `${String(month).padStart(2, "0")}/${String(year % 100).padStart(2, "0")}`;
