@@ -18,8 +18,8 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import { resolveAttorneyReviews } from "../../../src/application/reviews.ts";
-import { ATTORNEY_REVIEW_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
+import { resolveReportableReviews } from "../../../src/application/review-reports.ts";
+import { ATTORNEY_REPORT_SOURCES } from "../../../src/infrastructure/consultations/review-reports-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import {
   AttorneyGate,
@@ -36,6 +36,7 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import { ReportReviewForm } from "./report-form.tsx";
 
 export const metadata: Metadata = {
   title: "Your reviews",
@@ -66,7 +67,7 @@ export default async function AttorneyReviewsPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("attorney", "/attorney/reviews");
-  const view = await resolveAttorneyReviews(ATTORNEY_REVIEW_SOURCES);
+  const view = await resolveReportableReviews(ATTORNEY_REPORT_SOURCES);
   if (view.status === "sign-in-required") {
     return (
       <GateFrame>
@@ -124,7 +125,8 @@ export default async function AttorneyReviewsPage() {
       >
         <Text tone="muted">
           Reviews come from clients of your completed consultations and are
-          published after Rosuno reviews them. Clients are never named.
+          published after Rosuno reviews them. Clients are never named. If a
+          review is inaccurate or breaks the rules, you can report it.
         </Text>
         {view.reviews.length === 0 ? (
           <div className="w-calm">
@@ -133,7 +135,7 @@ export default async function AttorneyReviewsPage() {
         ) : (
           <ul className="w-feed aw-reviews">
             {view.reviews.map((review, index) => (
-              <li key={`${review.publishedAt}-${index}`}>
+              <li key={review.id}>
                 <span className="col grow l-g0-minw0 aw-review">
                   <h2 className="sm b" id={`attorney-review-${index}`}>
                     {`Rating: ${RATING_LABELS[review.rating]}`}
@@ -145,6 +147,10 @@ export default async function AttorneyReviewsPage() {
                     {"Published "}
                     <LocalTime at={review.publishedAt} />
                   </span>
+                  <ReportReviewForm
+                    review={review.id}
+                    reported={review.reported}
+                  />
                 </span>
               </li>
             ))}

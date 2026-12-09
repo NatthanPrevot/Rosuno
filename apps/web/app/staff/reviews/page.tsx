@@ -79,10 +79,13 @@ export default async function ReviewModerationPage({
       <RecordedNotice />
       <TabLinks
         label="Reviews by state"
-        links={REVIEW_STATES.map((entry) => ({
-          href: `/staff/reviews?state=${entry}`,
-          label: REVIEW_STATE_LABELS[entry].label,
-        }))}
+        links={[
+          ...REVIEW_STATES.map((entry) => ({
+            href: `/staff/reviews?state=${entry}`,
+            label: REVIEW_STATE_LABELS[entry].label,
+          })),
+          { href: "/staff/reviews/reported", label: "Reported by attorneys" },
+        ]}
         current={base}
       />
       {view.reviews.length === 0 ? (

@@ -952,6 +952,7 @@ const MVP001_STAFF_APP = [
   "app/staff/reviews/actions.ts",
   "app/staff/reviews/forms.tsx",
   "app/staff/reviews/page.tsx",
+  "app/staff/reviews/reported/page.tsx",
   // MVP-001 S11 PS-A6: break-glass access (the request, grants and queue
   // page and the read-only view) and data requests (the queue and one
   // request), each with its forms and its one server action module.

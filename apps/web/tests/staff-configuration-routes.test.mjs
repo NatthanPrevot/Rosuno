@@ -147,6 +147,10 @@ const CONFIGURATION_FILES = [
 ];
 
 // MVP-001 S11: the completion workspaces' staff files.
+// DEV-001: the reported reviews page reads its own sources (the review
+// report adapter), like the other workspaces.
+const REVIEW_REPORT_STAFF_FILES = ["app/staff/reviews/reported/page.tsx"];
+
 const S11_STAFF_FILES = [
   "app/staff/complaints/[case]/page.tsx",
   "app/staff/complaints/actions.ts",
@@ -290,6 +294,7 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
         !f.startsWith("app/staff/verification/") &&
         !f.startsWith("app/staff/finance/") &&
         !S11_STAFF_FILES.includes(f) &&
+        !REVIEW_REPORT_STAFF_FILES.includes(f) &&
         !S11_OPERATIONS_STAFF_FILES.includes(f) &&
         !S11_PS_A6_STAFF_FILES.includes(f) &&
         !APPEARANCE_STAFF_FILES.includes(f) &&
@@ -529,6 +534,25 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       importsOf(read(file)).every(
         (specifier) => !/infrastructure/.test(specifier),
       ),
+      file,
+    );
+  }
+  assert.deepEqual(
+    filesIn("app/staff/").filter((f) => REVIEW_REPORT_STAFF_FILES.includes(f)),
+    REVIEW_REPORT_STAFF_FILES,
+  );
+  for (const file of REVIEW_REPORT_STAFF_FILES) {
+    const source = read(file);
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
+    assert.match(code, /robots: \{ index: false, follow: false \},/, file);
+    assert.ok(code.indexOf("await connection();") > 0, file);
+    assert.ok(code.includes(stepUpPrefixOf(file)), file);
+    assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);
+    assert.doesNotMatch(code, /STAFF_CONFIGURATION_SOURCES/, file);
+    assert.match(
+      code,
+      /from "(?:\.\.\/)+src\/infrastructure\/consultations\/review-reports-adapter\.ts";/,
       file,
     );
   }

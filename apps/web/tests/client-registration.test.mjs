@@ -4159,6 +4159,9 @@ const RPC_OCCURRENCES = Object.freeze({
   // state, materials and attestation, and the disclosure switch's read and
   // change.
   ["src/infrastructure/workspaces/request-materials-adapter.ts"]: 11,
+  // DEV-001 (review reports): the attorney's published reviews, the report
+  // command and the staff list of reported reviews.
+  ["src/infrastructure/consultations/review-reports-adapter.ts"]: 3,
   // DEV-001 (saved payment methods): the client's own payment method context,
   // saved list and removal reference reads and the five commands that record
   // the customer, the consent and setup, the card, the closing of a setup and

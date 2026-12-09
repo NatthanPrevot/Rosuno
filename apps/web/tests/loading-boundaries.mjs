@@ -59,6 +59,7 @@ export const LOADING_BOUNDARIES = Object.freeze([
   "app/staff/policies/loading.tsx",
   "app/staff/referrals/loading.tsx",
   "app/staff/reviews/loading.tsx",
+  "app/staff/reviews/reported/loading.tsx",
   "app/staff/system-health/loading.tsx",
   "app/staff/verification/loading.tsx",
 ]);

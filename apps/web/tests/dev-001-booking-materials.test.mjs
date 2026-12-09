@@ -138,7 +138,10 @@ const documentRow = (extra = {}) => ({
 
 test("BM-1. the document list is the client's own Intake's, read strictly", async () => {
   const ok = clientSources({
-    port: { documents: async () => rows([documentRow()]), limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]), },
+    port: {
+      documents: async () => rows([documentRow()]),
+      limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
+    },
   });
   const view = await resolveIntakeDocuments(ok.sources, INTAKE);
   assert.equal(view.status, "ready");
@@ -147,14 +150,20 @@ test("BM-1. the document list is the client's own Intake's, read strictly", asyn
   assert.equal(view.open, true);
   const sent = clientSources({
     state: "submitted",
-    port: { documents: async () => rows([documentRow()]), limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]), },
+    port: {
+      documents: async () => rows([documentRow()]),
+      limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
+    },
   });
   assert.equal(
     (await resolveIntakeDocuments(sent.sources, INTAKE)).open,
     false,
   );
   const extra = clientSources({
-    port: { documents: async () => rows([documentRow({ path: "x" })]), limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]), },
+    port: {
+      documents: async () => rows([documentRow({ path: "x" })]),
+      limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
+    },
   });
   assert.equal(
     (await resolveIntakeDocuments(extra.sources, INTAKE)).status,
@@ -310,7 +319,10 @@ test("BM-2. an upload is recognized from its bytes, only for a draft Intake, and
     { max_documents: 5 },
   ]) {
     const odd = clientSources({
-      port: { documents: async () => rows([]), limits: async () => rows([bad]) },
+      port: {
+        documents: async () => rows([]),
+        limits: async () => rows([bad]),
+      },
     });
     assert.equal(
       (await resolveIntakeDocuments(odd.sources, INTAKE)).status,
@@ -571,7 +583,10 @@ test("BM-7. a client removes a document only while the matter is a draft, with e
     form({ intake: INTAKE, resource: RESOURCE, confirm: "yes" }),
   );
   assert.equal(removed.status, "removed");
-  assert.deepEqual(good.log.find((e) => e[0] === "remove"), ["remove", RESOURCE]);
+  assert.deepEqual(
+    good.log.find((e) => e[0] === "remove"),
+    ["remove", RESOURCE],
+  );
   const unconfirmed = clientSources();
   assert.equal(
     (
@@ -627,11 +642,20 @@ test("BM-8. the document policy migration keeps the ceilings, the append-only re
     ),
     "utf8",
   );
-  assert.match(sql, /max_documents integer not null default 5 check \(max_documents between 1 and 20\)/);
-  assert.match(sql, /max_bytes integer not null default 1000000 check \(max_bytes between 1 and 1000000\)/);
+  assert.match(
+    sql,
+    /max_documents integer not null default 5 check \(max_documents between 1 and 20\)/,
+  );
+  assert.match(
+    sql,
+    /max_bytes integer not null default 1000000 check \(max_bytes between 1 and 1000000\)/,
+  );
   assert.match(sql, /intake_document_removals rows are append-only/);
   assert.match(sql, /resources_kind_context_v4_check/);
-  assert.match(sql, /has_staff_capability\('manage_policy_configuration', null, false\)/);
+  assert.match(
+    sql,
+    /has_staff_capability\('manage_policy_configuration', null, false\)/,
+  );
   for (const signature of [
     "intake_document_limits()",
     "staff_intake_document_policy()",
@@ -645,11 +669,19 @@ test("BM-8. the document policy migration keeps the ceilings, the append-only re
       signature,
     );
     assert.ok(
-      sql.includes(`grant execute on function public.${signature} to authenticated;`),
+      sql.includes(
+        `grant execute on function public.${signature} to authenticated;`,
+      ),
       signature,
     );
   }
-  assert.match(sql, /alter table public\.intake_document_policy enable row level security/);
-  assert.match(sql, /alter table public\.intake_document_removals enable row level security/);
+  assert.match(
+    sql,
+    /alter table public\.intake_document_policy enable row level security/,
+  );
+  assert.match(
+    sql,
+    /alter table public\.intake_document_removals enable row level security/,
+  );
   assert.doesNotMatch(sql, /delete from public\.resources/);
 });

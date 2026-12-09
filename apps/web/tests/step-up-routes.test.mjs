@@ -115,6 +115,8 @@ const GATED_ACTIONS = {
   // staff switch that enables it.
   "app/attorney/requests/materials-actions.ts": "attorney",
   "app/staff/policies/disclosure-actions.ts": "staff",
+  // DEV-001: the attorney's report of a published review.
+  "app/attorney/reviews/report-actions.ts": "attorney",
   // MVP-001 S9: the attorney's consultation room access, start and end.
   // MVP-001 S10: and its Message, document upload, grant revocation and
   // document download.
@@ -377,8 +379,9 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // DEV-001 release 6 (pass 18d) re-pin: and the approvals center, the
   // payments & fees page, the refunds list and the staff notifications page
   // (each checked below) // DEV-001
-  // DEV-001: and the staff marketplace analytics page.
-  assert.equal(GATED_PAGES.length, 71);
+  // DEV-001: and the staff marketplace analytics page and the reported
+  // reviews page.
+  assert.equal(GATED_PAGES.length, 72);
   for (const file of [
     "app/staff/approvals/page.tsx",
     "app/staff/finance/fees/page.tsx",
@@ -443,6 +446,7 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
     "app/staff/consultations/[consultation]/page.tsx",
     "app/staff/compliance/page.tsx",
     "app/staff/reviews/page.tsx",
+    "app/staff/reviews/reported/page.tsx",
     "app/staff/complaints/page.tsx",
     "app/staff/complaints/[case]/page.tsx",
     "app/staff/legal-holds/page.tsx",
@@ -653,6 +657,7 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // disclosure switch.
       "app/attorney/requests/materials-actions.ts": 2,
       "app/staff/policies/disclosure-actions.ts": 2,
+      "app/attorney/reviews/report-actions.ts": 1,
       "app/attorney/complaints/actions.ts": 1,
       // DEV-001 release 6 staging fixes (P2): and the timeline's audited
       // "Other" description (one more).
