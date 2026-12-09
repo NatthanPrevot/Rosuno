@@ -1930,6 +1930,33 @@
   }
 }
 
+/* Period presets for a report: quick choices first, the custom form behind one disclosure. */
+.W.st .st-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.75rem;
+}
+.W.st .st-preset {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line, #d8d4cb);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  text-decoration: none;
+  color: inherit;
+}
+.W.st .st-preset.on {
+  background: var(--ink, #14130f);
+  color: #fff;
+  border-color: transparent;
+}
+.W.st .st-presets-now {
+  margin-left: auto;
+  color: var(--muted, #6b675e);
+  font-size: 0.875rem;
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped
