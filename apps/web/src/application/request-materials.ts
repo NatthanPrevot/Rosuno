@@ -57,7 +57,45 @@ import {
   type ConfigurationSources,
 } from "./staff-configuration.ts";
 
-export const MAX_INTAKE_DOCUMENTS = 5;
+// The ceiling no configuration can exceed (the database's own); the limits in
+// force are read from the platform's document policy (default 5 and 1 MB).
+export const MAX_INTAKE_DOCUMENTS = 20;
+export const MAX_DOCUMENT_BYTES = 1_000_000;
+
+export type DocumentLimits = Readonly<{
+  maxDocuments: number;
+  maxBytes: number;
+}>;
+
+export const DEFAULT_DOCUMENT_LIMITS: DocumentLimits = Object.freeze({
+  maxDocuments: 5,
+  maxBytes: MAX_DOCUMENT_BYTES,
+});
+
+const isLimits = (
+  documents: unknown,
+  bytes: unknown,
+): documents is number =>
+  Number.isSafeInteger(documents) &&
+  (documents as number) >= 1 &&
+  (documents as number) <= MAX_INTAKE_DOCUMENTS &&
+  Number.isSafeInteger(bytes) &&
+  (bytes as number) >= 1 &&
+  (bytes as number) <= MAX_DOCUMENT_BYTES;
+
+function readDocumentLimits(
+  rows: readonly unknown[] | null,
+): DocumentLimits | null {
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const f = readExact(rows[0], ["max_documents", "max_bytes"]);
+  const documents = f?.get("max_documents");
+  const bytes = f?.get("max_bytes");
+  return isLimits(documents, bytes)
+    ? Object.freeze({ maxDocuments: documents, maxBytes: bytes as number })
+    : null;
+}
 
 const MATERIAL_TYPES = Object.freeze([
   "application/pdf",
@@ -81,6 +119,18 @@ export type MaterialPort = {
   readonly documents: (intakeId: string) => Promise<RowsResult>;
   // intake_document_begin(...)
   readonly beginDocument: (start: DocumentStart) => Promise<ResourceAnswer>;
+  // intake_document_limits()
+  readonly limits: () => Promise<RowsResult>;
+  // intake_document_remove(resource): the text outcome.
+  readonly removeDocument: (resourceId: string) => Promise<unknown>;
+  // staff_intake_document_policy()
+  readonly documentPolicy: () => Promise<RowsResult>;
+  // staff_set_intake_document_policy(max_documents, max_bytes): the text
+  // outcome.
+  readonly setDocumentPolicy: (
+    maxDocuments: number,
+    maxBytes: number,
+  ) => Promise<unknown>;
   // attorney_request_materials_state(request)
   readonly state: (requestId: string) => Promise<RowsResult>;
   // attorney_request_materials(request)
@@ -172,9 +222,13 @@ export type IntakeDocumentsView =
       readonly status: "ready";
       readonly intakeId: string;
       readonly documents: readonly IntakeDocument[];
+      // The limits in force (the platform's document policy).
+      readonly limits: DocumentLimits;
       // Whether another document can be added now (a draft Intake under the
       // limit).
       readonly open: boolean;
+      // Whether documents can still be removed (a draft Intake).
+      readonly editable: boolean;
     };
 
 export async function resolveIntakeDocuments(
@@ -195,15 +249,17 @@ export async function resolveIntakeDocuments(
       return UNAVAILABLE;
     }
     const documents = readRows(rows, readDocument);
-    if (documents === null) {
+    const limits = readDocumentLimits(rowsOf(await attempt(port.limits)));
+    if (documents === null || limits === null) {
       return UNAVAILABLE;
     }
     return Object.freeze({
       status: "ready",
       intakeId: verified.intakeId,
       documents: Object.freeze(documents),
-      open:
-        verified.state === "draft" && documents.length < MAX_INTAKE_DOCUMENTS,
+      limits,
+      open: verified.state === "draft" && documents.length < limits.maxDocuments,
+      editable: verified.state === "draft",
     });
   } catch {
     return UNAVAILABLE;
@@ -213,6 +269,7 @@ export async function resolveIntakeDocuments(
 export type DocumentActionState =
   | { readonly status: "idle" }
   | { readonly status: "saved" }
+  | { readonly status: "removed" }
   | { readonly status: "too-large" }
   | { readonly status: "empty" }
   | { readonly status: "unsupported-format" }
@@ -281,6 +338,13 @@ export async function uploadIntakeDocument(
     if (digest === null || calls === null || port === null) {
       return UNAVAILABLE;
     }
+    const limits = readDocumentLimits(rowsOf(await attempt(port.limits)));
+    if (limits === null) {
+      return UNAVAILABLE;
+    }
+    if (bytes.length > limits.maxBytes) {
+      return fixed("too-large");
+    }
     const started = resourceOutcomeOf(
       await attempt(() =>
         port.beginDocument(
@@ -330,6 +394,50 @@ export async function uploadIntakeDocument(
         return fixed("not-editable");
       case "unknown":
         return fixed("outcome-unknown");
+      default:
+        return UNAVAILABLE;
+    }
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// The client removes one of their own documents before the matter is sent.
+// Nothing is deleted: the database keeps the stored document (record
+// retention, legal holds) and only stops listing, counting and disclosing it.
+export async function removeIntakeDocument(
+  sources: ClientMaterialSources,
+  formData: unknown,
+): Promise<DocumentActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const resourceId = singleValue(formData, "resource");
+    const intakeId = singleValue(formData, "intake");
+    if (!isUuid(resourceId) || singleValue(formData, "confirm") !== "yes") {
+      return fixed("not-found");
+    }
+    const verified = await verifiedClientIntakeOf(sources, intakeId);
+    if (!("client" in verified)) {
+      return verified.status === "not-found" ? fixed("not-found") : verified;
+    }
+    if (verified.state !== "draft") {
+      return fixed("not-editable");
+    }
+    const port = await portFrom(sources.port);
+    if (port === null) {
+      return UNAVAILABLE;
+    }
+    const outcome = await attempt(() => port.removeDocument(resourceId));
+    switch (outcome) {
+      case "removed":
+      case "unchanged":
+        return fixed("removed");
+      case "not_editable":
+        return fixed("not-editable");
+      case "not_found":
+        return fixed("not-found");
       default:
         return UNAVAILABLE;
     }
@@ -783,6 +891,108 @@ export async function setMaterialDisclosure(
     }
     const outcome = await attempt(() =>
       port.setDisclosure(enabled, enabled ? version : null),
+    );
+    return outcome === "applied" ||
+      outcome === "unchanged" ||
+      outcome === "invalid"
+      ? Object.freeze({ status: outcome })
+      : outcome === "denied"
+        ? Object.freeze({ status: "denied" })
+        : UNAVAILABLE;
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The document policy (staff)
+// ---------------------------------------------------------------------------
+
+export type DocumentPolicyView =
+  | Refusal
+  | {
+      readonly status: "ready";
+      readonly limits: DocumentLimits;
+    };
+
+export async function resolveDocumentPolicy(
+  sources: StaffMaterialSources,
+): Promise<DocumentPolicyView> {
+  try {
+    const staff = await verifiedStaffWith(
+      sources.staff,
+      "manage_policy_configuration",
+    );
+    if (!("userId" in staff)) {
+      return staff;
+    }
+    const port = await portFrom(sources.port);
+    if (port === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => port.documentPolicy()));
+    if (rows === null || rows.length !== 1) {
+      return UNAVAILABLE;
+    }
+    const f = readExact(rows[0], ["max_documents", "max_bytes", "changed_at"]);
+    const documents = f?.get("max_documents");
+    const bytes = f?.get("max_bytes");
+    if (!isLimits(documents, bytes) || !isTimestamp(f?.get("changed_at"))) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      limits: Object.freeze({ maxDocuments: documents, maxBytes: bytes as number }),
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+export type DocumentPolicyActionState =
+  | { readonly status: "idle" }
+  | { readonly status: "applied" | "unchanged" | "invalid" }
+  | Refusal;
+
+export const INITIAL_DOCUMENT_POLICY_STATE: DocumentPolicyActionState =
+  Object.freeze({ status: "idle" });
+
+const wholeNumber = (value: string | null): number | null =>
+  value !== null && /^[0-9]{1,8}$/.test(value) ? Number(value) : null;
+
+export async function setDocumentPolicy(
+  sources: StaffMaterialSources,
+  formData: unknown,
+): Promise<DocumentPolicyActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const documents = wholeNumber(singleValue(formData, "maxDocuments"));
+    const kilobytes = wholeNumber(singleValue(formData, "maxKilobytes"));
+    if (
+      documents === null ||
+      kilobytes === null ||
+      documents < 1 ||
+      documents > MAX_INTAKE_DOCUMENTS ||
+      kilobytes < 1 ||
+      kilobytes * 1000 > MAX_DOCUMENT_BYTES
+    ) {
+      return Object.freeze({ status: "invalid" });
+    }
+    const staff = await verifiedStaffWith(
+      sources.staff,
+      "manage_policy_configuration",
+    );
+    if (!("userId" in staff)) {
+      return staff;
+    }
+    const port = await portFrom(sources.port);
+    if (port === null) {
+      return UNAVAILABLE;
+    }
+    const outcome = await attempt(() =>
+      port.setDocumentPolicy(documents, kilobytes * 1000),
     );
     return outcome === "applied" ||
       outcome === "unchanged" ||

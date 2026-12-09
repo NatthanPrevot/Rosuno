@@ -652,7 +652,7 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // DEV-001: the booking materials' attestation and opening, and the
       // disclosure switch.
       "app/attorney/requests/materials-actions.ts": 2,
-      "app/staff/policies/disclosure-actions.ts": 1,
+      "app/staff/policies/disclosure-actions.ts": 2,
       "app/attorney/complaints/actions.ts": 1,
       // DEV-001 release 6 staging fixes (P2): and the timeline's audited
       // "Other" description (one more).

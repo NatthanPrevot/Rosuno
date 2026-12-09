@@ -26,18 +26,19 @@ import {
 } from "../../../../src/presentation/design-system.tsx";
 import {
   openIntakeDocumentAction,
+  removeIntakeDocumentAction,
   uploadIntakeDocumentAction,
 } from "./materials-actions.ts";
 
 const UPLOAD_MESSAGES: Readonly<
   Record<
-    Exclude<DocumentActionState["status"], "idle" | "saved">,
+    Exclude<DocumentActionState["status"], "idle" | "saved" | "removed">,
     { readonly title: string; readonly body: string }
   >
 > = Object.freeze({
   "too-large": {
     title: "That file is too large",
-    body: "A document can be up to 1 MB. Choose a smaller file.",
+    body: "That file is larger than the size allowed for a document. Choose a smaller file.",
   },
   empty: {
     title: "No file chosen",
@@ -79,6 +80,39 @@ const UPLOAD_MESSAGES: Readonly<
 
 function sizeText(bytes: number): string {
   return bytes >= 1000 ? `${Math.round(bytes / 1000)} KB` : `${bytes} bytes`;
+}
+
+// A document the client chooses to take back before the matter is sent. It
+// is no longer shown, counted or shared; the platform keeps the stored copy
+// under its record-retention rules.
+function RemoveDocument({
+  intakeId,
+  document,
+}: {
+  readonly intakeId: string;
+  readonly document: IntakeDocument;
+}) {
+  const [state, action, pending] = useActionState<DocumentActionState, FormData>(
+    removeIntakeDocumentAction,
+    INITIAL_DOCUMENT_STATE,
+  );
+  const failed =
+    state.status === "idle" || state.status === "removed" ? null : state;
+  return (
+    <form action={action}>
+      <input type="hidden" name="intake" value={intakeId} />
+      <input type="hidden" name="resource" value={document.resourceId} />
+      <input type="hidden" name="confirm" value="yes" />
+      <SubmitButton variant="tertiary" disabled={pending}>
+        Remove
+      </SubmitButton>
+      {failed === null ? null : (
+        <Alert tone="warning" title="Couldn’t remove this document" role="alert">
+          Refresh the page and try again.
+        </Alert>
+      )}
+    </form>
+  );
 }
 
 const TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -132,18 +166,24 @@ export function RequestDocuments({
   documents,
   open,
   maximum,
+  maxBytes,
+  editable,
 }: {
   readonly intakeId: string;
   readonly documents: readonly IntakeDocument[];
   readonly open: boolean;
   readonly maximum: number;
+  readonly maxBytes: number;
+  readonly editable: boolean;
 }) {
   const [state, action, pending] = useActionState(
     uploadIntakeDocumentAction,
     INITIAL_DOCUMENT_STATE,
   );
   const message =
-    state.status === "idle" || state.status === "saved"
+    state.status === "idle" ||
+    state.status === "saved" ||
+    state.status === "removed"
       ? null
       : UPLOAD_MESSAGES[state.status];
   return (
@@ -161,11 +201,12 @@ export function RequestDocuments({
       {documents.length === 0 ? null : (
         <Stack gap="tight">
           {documents.map((document) => (
-            <OpenDocument
-              key={document.resourceId}
-              intakeId={intakeId}
-              document={document}
-            />
+            <Cluster key={document.resourceId}>
+              <OpenDocument intakeId={intakeId} document={document} />
+              {editable ? (
+                <RemoveDocument intakeId={intakeId} document={document} />
+              ) : null}
+            </Cluster>
           ))}
         </Stack>
       )}
@@ -179,7 +220,7 @@ export function RequestDocuments({
               type="file"
               accept="application/pdf,image/png,image/jpeg"
               label="Add a document"
-              hint={`PDF, PNG or JPEG, up to 1 MB each, up to ${maximum} in all.`}
+              hint={`PDF, PNG or JPEG, up to ${sizeText(maxBytes)} each, up to ${maximum} in all. You can remove a document before you send your request.`}
               required
             />
             <Cluster>

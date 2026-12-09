@@ -114,7 +114,6 @@ import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { resolveVoiceMemo } from "../../../../src/application/voice-memo.ts";
 import { VOICE_MEMO_SOURCES } from "../../../../src/infrastructure/resources/protected-resource-adapter.ts";
 import {
-  MAX_INTAKE_DOCUMENTS,
   resolveIntakeDocuments,
 } from "../../../../src/application/request-materials.ts";
 import { CLIENT_MATERIAL_SOURCES } from "../../../../src/infrastructure/workspaces/request-materials-adapter.ts";
@@ -512,7 +511,9 @@ async function RequestDocumentsSection({
             intakeId={documents.intakeId}
             documents={documents.documents}
             open={documents.open}
-            maximum={MAX_INTAKE_DOCUMENTS}
+            maximum={documents.limits.maxDocuments}
+            maxBytes={documents.limits.maxBytes}
+            editable={documents.editable}
           />
           <p className="xs subtle l-mt6">
             Your attorney can open your note, voice memo and documents only

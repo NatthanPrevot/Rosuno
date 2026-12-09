@@ -7,7 +7,10 @@
 
 import { useActionState } from "react";
 
-import { INITIAL_DISCLOSURE_STATE } from "../../../src/application/request-materials.ts";
+import {
+  INITIAL_DISCLOSURE_STATE,
+  INITIAL_DOCUMENT_POLICY_STATE,
+} from "../../../src/application/request-materials.ts";
 import {
   Alert,
   Cluster,
@@ -15,7 +18,10 @@ import {
   SubmitButton,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
-import { setMaterialDisclosureAction } from "./disclosure-actions.ts";
+import {
+  setDocumentPolicyAction,
+  setMaterialDisclosureAction,
+} from "./disclosure-actions.ts";
 
 export function DisclosureForm({
   enabled,
@@ -66,6 +72,64 @@ export function DisclosureForm({
             disabled={pending}
           >
             {enabled ? "Turn off attorney access" : "Turn on attorney access"}
+          </SubmitButton>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// The limits on the documents a client may keep with one booking. The
+// database holds the ceilings (20 documents, 1 MB each) and decides again.
+export function DocumentPolicyForm({
+  maxDocuments,
+  maxKilobytes,
+}: {
+  readonly maxDocuments: number;
+  readonly maxKilobytes: number;
+}) {
+  const [state, action, pending] = useActionState(
+    setDocumentPolicyAction,
+    INITIAL_DOCUMENT_POLICY_STATE,
+  );
+  return (
+    <form action={action}>
+      <Stack gap="tight">
+        {state.status === "idle" ? null : state.status === "applied" ||
+          state.status === "unchanged" ? (
+          <Alert tone="success" title="Saved" role="status">
+            {state.status === "applied"
+              ? "The limits were changed. They apply to documents added from now on."
+              : "The limits were already as chosen."}
+          </Alert>
+        ) : (
+          <Alert tone="warning" title="Not saved" role="alert">
+            {state.status === "invalid"
+              ? "Choose 1 to 20 documents of 1 to 1000 KB each."
+              : "The limits could not be changed. Check your access and try again."}
+          </Alert>
+        )}
+        <TextField
+          id="document-policy-count"
+          name="maxDocuments"
+          label="Documents per booking"
+          hint="From 1 to 20."
+          defaultValue={String(maxDocuments)}
+          inputMode="numeric"
+          required
+        />
+        <TextField
+          id="document-policy-size"
+          name="maxKilobytes"
+          label="Largest document (KB)"
+          hint="From 1 to 1000 KB; 1000 KB is the platform’s storage ceiling."
+          defaultValue={String(maxKilobytes)}
+          inputMode="numeric"
+          required
+        />
+        <Cluster>
+          <SubmitButton variant="primary" disabled={pending}>
+            Save document limits
           </SubmitButton>
         </Cluster>
       </Stack>

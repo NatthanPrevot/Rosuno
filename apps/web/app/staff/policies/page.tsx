@@ -35,7 +35,10 @@ import {
   POLICY_STATUSES,
   resolvePolicyWorkspace,
 } from "../../../src/application/staff-configuration.ts";
-import { resolveMaterialDisclosure } from "../../../src/application/request-materials.ts";
+import {
+  resolveDocumentPolicy,
+  resolveMaterialDisclosure,
+} from "../../../src/application/request-materials.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { STAFF_MATERIAL_SOURCES } from "../../../src/infrastructure/workspaces/request-materials-adapter.ts";
 import {
@@ -63,7 +66,7 @@ import {
   CreatePolicyForm,
   DevelopmentTestConfigurationForm,
 } from "./forms.tsx";
-import { DisclosureForm } from "./disclosure-form.tsx";
+import { DisclosureForm, DocumentPolicyForm } from "./disclosure-form.tsx";
 import { Period, statusOf } from "./policy-parts.tsx";
 
 export const metadata: Metadata = {
@@ -167,6 +170,9 @@ export default async function PolicyConfigurationPage({
   const disclosure = view.canChange
     ? await resolveMaterialDisclosure(STAFF_MATERIAL_SOURCES)
     : null;
+  const documentPolicy = view.canChange
+    ? await resolveDocumentPolicy(STAFF_MATERIAL_SOURCES)
+    : null;
   return (
     <StaffFrame
       title="Approvals"
@@ -196,6 +202,20 @@ export default async function PolicyConfigurationPage({
           <DisclosureForm
             enabled={disclosure.enabled}
             version={disclosure.version}
+          />
+        </Panel>
+      ) : null}
+      {documentPolicy !== null && documentPolicy.status === "ready" ? (
+        <Panel
+          id="document-policy-title"
+          title="Documents a client can add to a booking"
+        >
+          <p className="st-emd">
+            {`Up to ${documentPolicy.limits.maxDocuments} documents of ${Math.round(documentPolicy.limits.maxBytes / 1000)} KB each. A client can remove a document until they send the request; removed documents are kept by the platform under its record-retention rules.`}
+          </p>
+          <DocumentPolicyForm
+            maxDocuments={documentPolicy.limits.maxDocuments}
+            maxKilobytes={Math.round(documentPolicy.limits.maxBytes / 1000)}
           />
         </Panel>
       ) : null}

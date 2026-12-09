@@ -9,8 +9,10 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  setDocumentPolicy,
   setMaterialDisclosure,
   type DisclosureActionState,
+  type DocumentPolicyActionState,
 } from "../../../src/application/request-materials.ts";
 import { STAFF_MATERIAL_SOURCES } from "../../../src/infrastructure/workspaces/request-materials-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
@@ -43,4 +45,21 @@ export async function setMaterialDisclosureAction(
   formData: FormData,
 ): Promise<DisclosureActionState | Refusal> {
   return gated(() => changedAndRefreshed(formData));
+}
+
+async function policyChangedAndRefreshed(
+  formData: FormData,
+): Promise<DocumentPolicyActionState> {
+  const state = await setDocumentPolicy(STAFF_MATERIAL_SOURCES, formData);
+  if (state.status === "applied" || state.status === "unchanged") {
+    revalidatePath("/staff/policies");
+  }
+  return state;
+}
+
+export async function setDocumentPolicyAction(
+  _previous: DocumentPolicyActionState | Refusal,
+  formData: FormData,
+): Promise<DocumentPolicyActionState | Refusal> {
+  return gated(() => policyChangedAndRefreshed(formData));
 }

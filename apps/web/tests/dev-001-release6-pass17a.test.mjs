@@ -486,7 +486,7 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // DEV-001 (booking materials): and the documents' Add document and Open,
   // the attorney's Record confirmation and Open, and the disclosure switch
   // (five more).
-  assert.equal(shared, 177);
+  assert.equal(shared, 179);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

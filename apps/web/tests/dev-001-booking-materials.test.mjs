@@ -19,6 +19,7 @@ import {
   attestRequestMaterials,
   attorneyMaterialAccess,
   clientDocumentAccess,
+  removeIntakeDocument,
   MAX_INTAKE_DOCUMENTS,
   resolveIntakeDocuments,
   resolveRequestMaterials,
@@ -79,6 +80,11 @@ function clientSources({ state = "draft", port, calls, storage } = {}) {
     port: async () =>
       port ?? {
         documents: async () => rows([]),
+        limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
+        removeDocument: async (id) => {
+          log.push(["remove", id]);
+          return "removed";
+        },
         beginDocument: async (start) => {
           log.push(["begin", start]);
           return { kind: "answer", outcome: "created", value: RESOURCE };
@@ -132,7 +138,7 @@ const documentRow = (extra = {}) => ({
 
 test("BM-1. the document list is the client's own Intake's, read strictly", async () => {
   const ok = clientSources({
-    port: { documents: async () => rows([documentRow()]) },
+    port: { documents: async () => rows([documentRow()]), limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]), },
   });
   const view = await resolveIntakeDocuments(ok.sources, INTAKE);
   assert.equal(view.status, "ready");
@@ -141,14 +147,14 @@ test("BM-1. the document list is the client's own Intake's, read strictly", asyn
   assert.equal(view.open, true);
   const sent = clientSources({
     state: "submitted",
-    port: { documents: async () => rows([documentRow()]) },
+    port: { documents: async () => rows([documentRow()]), limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]), },
   });
   assert.equal(
     (await resolveIntakeDocuments(sent.sources, INTAKE)).open,
     false,
   );
   const extra = clientSources({
-    port: { documents: async () => rows([documentRow({ path: "x" })]) },
+    port: { documents: async () => rows([documentRow({ path: "x" })]), limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]), },
   });
   assert.equal(
     (await resolveIntakeDocuments(extra.sources, INTAKE)).status,
@@ -157,6 +163,7 @@ test("BM-1. the document list is the client's own Intake's, read strictly", asyn
   const odd = clientSources({
     port: {
       documents: async () => rows([documentRow({ mime_type: "text/html" })]),
+      limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
     },
   });
   assert.equal(
@@ -169,6 +176,7 @@ test("BM-1. the document list is the client's own Intake's, read strictly", asyn
         rows(
           Array.from({ length: MAX_INTAKE_DOCUMENTS + 1 }, () => documentRow()),
         ),
+      limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
     },
   });
   assert.equal(
@@ -239,6 +247,7 @@ test("BM-2. an upload is recognized from its bytes, only for a draft Intake, and
     const refused = clientSources({
       port: {
         documents: async () => rows([]),
+        limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
         beginDocument: async () => ({ kind: "answer", outcome, value: null }),
       },
     });
@@ -264,6 +273,50 @@ test("BM-2. an upload is recognized from its bytes, only for a draft Intake, and
     ).status,
     "unavailable",
   );
+  // A lower configured byte ceiling is enforced before anything is begun.
+  const small = clientSources({
+    port: {
+      documents: async () => rows([]),
+      limits: async () => rows([{ max_documents: 2, max_bytes: 10 }]),
+      beginDocument: async () => {
+        throw new Error("not reached");
+      },
+    },
+  });
+  assert.equal(
+    (
+      await uploadIntakeDocument(
+        small.sources,
+        form({ intake: INTAKE, document: file(PNG) }),
+      )
+    ).status,
+    "too-large",
+  );
+  // The limits in force come from the platform's policy and are read strictly.
+  const two = clientSources({
+    port: {
+      documents: async () => rows([documentRow(), documentRow()]),
+      limits: async () => rows([{ max_documents: 2, max_bytes: 5000 }]),
+    },
+  });
+  const full = await resolveIntakeDocuments(two.sources, INTAKE);
+  assert.equal(full.open, false);
+  assert.equal(full.limits.maxDocuments, 2);
+  assert.equal(full.limits.maxBytes, 5000);
+  for (const bad of [
+    { max_documents: 21, max_bytes: 1000 },
+    { max_documents: 0, max_bytes: 1000 },
+    { max_documents: 5, max_bytes: 1000001 },
+    { max_documents: 5 },
+  ]) {
+    const odd = clientSources({
+      port: { documents: async () => rows([]), limits: async () => rows([bad]) },
+    });
+    assert.equal(
+      (await resolveIntakeDocuments(odd.sources, INTAKE)).status,
+      "unavailable",
+    );
+  }
   // The client opens only a document of an Intake it owns.
   const open = clientSources();
   const access = await clientDocumentAccess(
@@ -509,4 +562,94 @@ test("BM-6. the surfaces are wired as designed", () => {
     read("src/application/protected-resources.ts"),
     /"intake_document"/,
   );
+});
+
+test("BM-7. a client removes a document only while the matter is a draft, with explicit confirmation", async () => {
+  const good = clientSources();
+  const removed = await removeIntakeDocument(
+    good.sources,
+    form({ intake: INTAKE, resource: RESOURCE, confirm: "yes" }),
+  );
+  assert.equal(removed.status, "removed");
+  assert.deepEqual(good.log.find((e) => e[0] === "remove"), ["remove", RESOURCE]);
+  const unconfirmed = clientSources();
+  assert.equal(
+    (
+      await removeIntakeDocument(
+        unconfirmed.sources,
+        form({ intake: INTAKE, resource: RESOURCE }),
+      )
+    ).status,
+    "not-found",
+  );
+  assert.equal(unconfirmed.log.length, 0);
+  const sent = clientSources({ state: "submitted" });
+  assert.equal(
+    (
+      await removeIntakeDocument(
+        sent.sources,
+        form({ intake: INTAKE, resource: RESOURCE, confirm: "yes" }),
+      )
+    ).status,
+    "not-editable",
+  );
+  assert.equal(sent.log.length, 0);
+  for (const [outcome, status] of [
+    ["unchanged", "removed"],
+    ["not_found", "not-found"],
+    ["not_editable", "not-editable"],
+    ["unreadable", "unavailable"],
+  ]) {
+    const answer = clientSources({
+      port: {
+        documents: async () => rows([]),
+        limits: async () => rows([{ max_documents: 5, max_bytes: 1000000 }]),
+        removeDocument: async () => outcome,
+      },
+    });
+    assert.equal(
+      (
+        await removeIntakeDocument(
+          answer.sources,
+          form({ intake: INTAKE, resource: RESOURCE, confirm: "yes" }),
+        )
+      ).status,
+      status,
+    );
+  }
+});
+
+test("BM-8. the document policy migration keeps the ceilings, the append-only removal record and the grants", () => {
+  const sql = readFileSync(
+    new URL(
+      "../../../supabase/migrations/20261229040000_dev_001_document_policy_removal.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql, /max_documents integer not null default 5 check \(max_documents between 1 and 20\)/);
+  assert.match(sql, /max_bytes integer not null default 1000000 check \(max_bytes between 1 and 1000000\)/);
+  assert.match(sql, /intake_document_removals rows are append-only/);
+  assert.match(sql, /resources_kind_context_v4_check/);
+  assert.match(sql, /has_staff_capability\('manage_policy_configuration', null, false\)/);
+  for (const signature of [
+    "intake_document_limits()",
+    "staff_intake_document_policy()",
+    "staff_set_intake_document_policy(integer, integer)",
+    "intake_document_remove(uuid)",
+  ]) {
+    assert.ok(
+      sql.includes(
+        `revoke all on function public.${signature} from public, anon, authenticated, service_role;`,
+      ),
+      signature,
+    );
+    assert.ok(
+      sql.includes(`grant execute on function public.${signature} to authenticated;`),
+      signature,
+    );
+  }
+  assert.match(sql, /alter table public\.intake_document_policy enable row level security/);
+  assert.match(sql, /alter table public\.intake_document_removals enable row level security/);
+  assert.doesNotMatch(sql, /delete from public\.resources/);
 });

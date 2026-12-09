@@ -14,6 +14,7 @@ import { revalidatePath } from "next/cache";
 
 import {
   clientDocumentAccess,
+  removeIntakeDocument,
   uploadIntakeDocument,
   type DocumentActionState,
   type MaterialAccessState,
@@ -36,4 +37,15 @@ export async function openIntakeDocumentAction(
   formData: FormData,
 ): Promise<MaterialAccessState> {
   return clientDocumentAccess(CLIENT_MATERIAL_SOURCES, formData);
+}
+
+export async function removeIntakeDocumentAction(
+  _previous: DocumentActionState,
+  formData: FormData,
+): Promise<DocumentActionState> {
+  const state = await removeIntakeDocument(CLIENT_MATERIAL_SOURCES, formData);
+  if (state.status === "removed") {
+    revalidatePath("/client/requests/new");
+  }
+  return state;
 }

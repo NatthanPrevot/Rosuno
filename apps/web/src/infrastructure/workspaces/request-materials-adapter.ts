@@ -51,6 +51,12 @@ const ATTEST_OUTCOMES = Object.freeze([
   "invalid",
   "denied",
 ]);
+const REMOVE_OUTCOMES = Object.freeze([
+  "removed",
+  "unchanged",
+  "not_found",
+  "not_editable",
+]);
 const SWITCH_OUTCOMES = Object.freeze([
   "applied",
   "unchanged",
@@ -107,6 +113,44 @@ export function createMaterialPort(
               "resource_id",
             ),
           { kind: "unreadable" as const },
+          deadlineMs,
+        ),
+      limits: () =>
+        withinDeadline(
+          async () => rowsResultOf(await client.rpc("intake_document_limits")),
+          UNREADABLE_ROWS,
+          deadlineMs,
+        ),
+      removeDocument: (resourceId: string) =>
+        withinDeadline(
+          async () =>
+            textOf(
+              await client.rpc("intake_document_remove", {
+                p_resource_id: resourceId,
+              }),
+              REMOVE_OUTCOMES,
+            ),
+          "unreadable",
+          deadlineMs,
+        ),
+      documentPolicy: () =>
+        withinDeadline(
+          async () =>
+            rowsResultOf(await client.rpc("staff_intake_document_policy")),
+          UNREADABLE_ROWS,
+          deadlineMs,
+        ),
+      setDocumentPolicy: (maxDocuments: number, maxBytes: number) =>
+        withinDeadline(
+          async () =>
+            textOf(
+              await client.rpc("staff_set_intake_document_policy", {
+                p_max_documents: maxDocuments,
+                p_max_bytes: maxBytes,
+              }),
+              SWITCH_OUTCOMES,
+            ),
+          "unreadable",
           deadlineMs,
         ),
       state: (requestId: string) =>
