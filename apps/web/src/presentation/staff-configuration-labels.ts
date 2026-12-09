@@ -138,6 +138,12 @@ export const SURFACE_LINKS: Readonly<
     summary:
       "See the recorded environment, the scheduled sweeps and whether each provider is configured.",
   },
+  analytics: {
+    href: "/staff/analytics",
+    title: "Marketplace analytics",
+    summary:
+      "See counts of requests, consultations, reviews and attorneys over a chosen window, and provider health.",
+  },
   audit: {
     href: "/staff/audit",
     title: "Audit and security events",
@@ -193,7 +199,7 @@ export const SURFACE_AREAS: readonly {
   {
     id: "operations",
     title: "Operations",
-    surfaces: ["operations", "consultations", "jobs"],
+    surfaces: ["operations", "analytics", "consultations", "jobs"],
   },
   { id: "attorneys", title: "Attorneys", surfaces: ["verification"] },
   {

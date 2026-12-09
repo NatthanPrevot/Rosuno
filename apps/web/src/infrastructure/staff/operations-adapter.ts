@@ -288,6 +288,12 @@ function callsOf(client: RequestClient, deadlineMs: number) {
       observedRead("staff_operations_summary", deadlineMs, () =>
         client.rpc("staff_operations_summary"),
       ),
+    marketplaceAnalytics: (days: number) =>
+      days === 7 || days === 30 || days === 90
+        ? observedRead("staff_marketplace_analytics", deadlineMs, () =>
+            client.rpc("staff_marketplace_analytics", { p_days: days }),
+          )
+        : refusedRead(),
     referrals: (offset: number) =>
       isOffset(offset)
         ? observedRead("staff_referrals", deadlineMs, () =>
@@ -464,6 +470,7 @@ export function createOperationsReads(
       auditEvents: calls.auditEvents,
       auditEvent: calls.auditEvent,
       operationsSummary: calls.operationsSummary,
+      marketplaceAnalytics: calls.marketplaceAnalytics,
       referrals: calls.referrals,
       openRequests: calls.openRequests,
       referralCounts: calls.referralCounts,

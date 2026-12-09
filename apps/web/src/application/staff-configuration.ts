@@ -168,6 +168,8 @@ export const STAFF_SURFACES = Object.freeze([
   "data-requests",
   // DEV-001: the website and appearance studio.
   "appearance",
+  // DEV-001: marketplace analytics and provider health.
+  "analytics",
 ] as const);
 export type StaffSurface = (typeof STAFF_SURFACES)[number];
 
@@ -1931,6 +1933,8 @@ export async function resolveStaffHome(
       compliance,
       operations,
       "system-health": operations,
+      // DEV-001: marketplace analytics belong to the operations workspace.
+      analytics: operations,
       audit,
       clients,
       referrals,

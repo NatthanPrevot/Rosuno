@@ -79,6 +79,8 @@ export type OperationsReads = {
   readonly auditEvent: (eventId: string) => Promise<RowsResult>;
   // staff_operations_summary()
   readonly operationsSummary: () => Promise<RowsResult>;
+  // DEV-001 (20261228020000): staff_marketplace_analytics(p_days)
+  readonly marketplaceAnalytics: (days: number) => Promise<RowsResult>;
   // staff_referrals(p_offset)
   readonly referrals: (offset: number) => Promise<RowsResult>;
   // staff_referral_counts()
@@ -756,6 +758,163 @@ export async function resolveOperationsDashboard(
     return summary === null
       ? UNAVAILABLE
       : Object.freeze({ status: "ready", summary });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001: marketplace analytics (counts only) over a 7, 30 or 90 day window,
+// with the provider health that the operations summary and the provider
+// settings already report.
+export const ANALYTICS_WINDOWS = Object.freeze([7, 30, 90] as const);
+export type AnalyticsWindow = (typeof ANALYTICS_WINDOWS)[number];
+
+export const ANALYTICS_DIMENSIONS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    requests_by_path: Object.freeze(["instant", "scheduled"]),
+    requests_by_state: Object.freeze([
+      "created",
+      "payment_authorized",
+      "slot_held",
+      "awaiting_attorney",
+      "accepted",
+      "declined",
+      "expired",
+      "cancelled",
+    ]),
+    consultations: Object.freeze([
+      "created",
+      "scheduled",
+      "ready",
+      "live",
+      "completed",
+      "cancelled",
+      "no_show",
+      "technical_failure",
+    ]),
+    payments: Object.freeze([
+      "pending_authorization",
+      "authorized",
+      "failed",
+      "cancelled",
+      "release_pending",
+      "authorization_released",
+      "capture_pending",
+      "captured",
+      "capture_failed",
+      "refund_pending",
+      "partially_refunded",
+      "fully_refunded",
+      "charged_back",
+    ]),
+    reviews: Object.freeze([
+      "submitted",
+      "published",
+      "rejected",
+      "rating_sum",
+      "rating_count",
+    ]),
+    clients_new: Object.freeze(["new"]),
+    attorneys: Object.freeze(["live", "paused"]),
+    saved_attorneys: Object.freeze(["saved"]),
+  });
+
+export function analyticsWindowOf(value: unknown): AnalyticsWindow {
+  const days = Number(Array.isArray(value) ? value[0] : value);
+  return (ANALYTICS_WINDOWS as readonly number[]).includes(days)
+    ? (days as AnalyticsWindow)
+    : 30;
+}
+
+export type MarketplaceAnalytics = Readonly<
+  Record<string, Readonly<Record<string, number>>>
+>;
+
+export function readMarketplaceAnalytics(
+  rows: readonly unknown[] | null,
+): MarketplaceAnalytics | null {
+  if (rows === null) {
+    return null;
+  }
+  const out: Record<string, Record<string, number>> = {};
+  let expected = 0;
+  for (const row of rows) {
+    const f = readExact(row, ["metric", "dimension", "value"]);
+    const metric = f?.get("metric");
+    const dimension = f?.get("dimension");
+    const value = f?.get("value");
+    if (
+      f === null ||
+      typeof metric !== "string" ||
+      typeof dimension !== "string" ||
+      !isCount(value) ||
+      !Object.hasOwn(ANALYTICS_DIMENSIONS, metric)
+    ) {
+      return null;
+    }
+    const list = (out[metric] ??= {});
+    if (ANALYTICS_DIMENSIONS[metric][Object.keys(list).length] !== dimension) {
+      return null;
+    }
+    list[dimension] = value;
+    expected += 1;
+  }
+  const total = Object.values(ANALYTICS_DIMENSIONS).reduce(
+    (n, list) => n + list.length,
+    0,
+  );
+  return expected === total ? Object.freeze(out) : null;
+}
+
+export type MarketplaceAnalyticsView =
+  | {
+      readonly status: "ready";
+      readonly days: AnalyticsWindow;
+      readonly analytics: MarketplaceAnalytics;
+      readonly summary: OperationsSummary;
+      readonly providers: Readonly<Record<ProviderArea, ProviderStatus>>;
+    }
+  | Refusal;
+
+export async function resolveMarketplaceAnalytics(
+  sources: OperationsSources,
+  search: unknown,
+): Promise<MarketplaceAnalyticsView> {
+  try {
+    const staff = await context(sources, OPERATIONS_CAPABILITY, "global");
+    if (!("reads" in staff)) {
+      return staff;
+    }
+    const days = analyticsWindowOf(
+      search !== null && typeof search === "object"
+        ? (search as Record<string, unknown>).days
+        : undefined,
+    );
+    const analytics = readMarketplaceAnalytics(
+      rowsOf(await attempt(() => staff.reads.marketplaceAnalytics(days))),
+    );
+    const summary = readOperationsSummary(
+      rowsOf(await attempt(() => staff.reads.operationsSummary())),
+    );
+    if (analytics === null || summary === null) {
+      return UNAVAILABLE;
+    }
+    const reported = sources.providers();
+    const providers = Object.freeze(
+      Object.fromEntries(
+        PROVIDER_AREAS.map((area) => [
+          area,
+          reported[area] === "configured" ? "configured" : "not_configured",
+        ]),
+      ),
+    ) as Readonly<Record<ProviderArea, ProviderStatus>>;
+    return Object.freeze({
+      status: "ready",
+      days,
+      analytics,
+      summary,
+      providers,
+    });
   } catch {
     return UNAVAILABLE;
   }

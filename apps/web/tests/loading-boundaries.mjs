@@ -37,6 +37,7 @@ export const LOADING_BOUNDARIES = Object.freeze([
   "app/client/reviews/loading.tsx",
   "app/client/saved/loading.tsx",
   "app/client/settings/loading.tsx",
+  "app/staff/analytics/loading.tsx",
   "app/staff/appearance/loading.tsx",
   "app/staff/attorneys/loading.tsx",
   "app/staff/audit/loading.tsx",

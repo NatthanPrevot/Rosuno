@@ -117,6 +117,11 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
             label: "Operations",
             surface: "operations",
           },
+          {
+            href: "/staff/analytics",
+            label: "Analytics",
+            surface: "analytics",
+          },
         ],
       },
     ],

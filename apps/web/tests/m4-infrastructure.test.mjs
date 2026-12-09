@@ -866,6 +866,7 @@ const MVP001_STAFF_APP = [
   "app/staff/operations/page.tsx",
   "app/staff/referrals/page.tsx",
   "app/staff/system-health/page.tsx",
+  "app/staff/analytics/page.tsx",
   "app/staff/capabilities/[member]/page.tsx",
   "app/staff/capabilities/forms.tsx",
   "app/staff/capabilities/page.tsx",

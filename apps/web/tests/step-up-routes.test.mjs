@@ -373,7 +373,8 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // DEV-001 release 6 (pass 18d) re-pin: and the approvals center, the
   // payments & fees page, the refunds list and the staff notifications page
   // (each checked below) // DEV-001
-  assert.equal(GATED_PAGES.length, 70);
+  // DEV-001: and the staff marketplace analytics page.
+  assert.equal(GATED_PAGES.length, 71);
   for (const file of [
     "app/staff/approvals/page.tsx",
     "app/staff/finance/fees/page.tsx",
@@ -420,6 +421,7 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   for (const file of [
     "app/staff/operations/page.tsx",
     "app/staff/system-health/page.tsx",
+    "app/staff/analytics/page.tsx",
     "app/staff/audit/page.tsx",
     "app/staff/audit/[event]/page.tsx",
     "app/staff/referrals/page.tsx",
