@@ -291,7 +291,11 @@ test("S4-A2. nothing is read without the attorney principal, and anything unread
     },
     "Instant on without a live session": {
       status: rows([
-        statusRow({ session_active: false, session_expires_at: null }),
+        statusRow({
+          session_active: false,
+          session_expires_at: null,
+          other_sessions_on: 0,
+        }),
       ]),
     },
     "two status rows": { status: rows([statusRow(), statusRow()]) },
@@ -303,6 +307,22 @@ test("S4-A2. nothing is read without the attorney principal, and anything unread
       label,
     );
   }
+  // Talk Now on through another signed-in session (another device) before this
+  // one has connected is a real state, not an unreadable schedule.
+  const otherDevice = await resolveAttorneySchedule(
+    world({
+      status: rows([
+        statusRow({
+          session_active: false,
+          session_expires_at: null,
+          other_sessions_on: 1,
+        }),
+      ]),
+    }).sources,
+  );
+  assert.equal(otherDevice.status, "ready");
+  assert.equal(otherDevice.instant.on, true);
+  assert.equal(otherDevice.instant.sessionActive, false);
   // No status row (for example a session not stepped up) is shown as such.
   const noStatus = await resolveAttorneySchedule(
     world({ status: rows([]) }).sources,

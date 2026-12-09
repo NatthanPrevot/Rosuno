@@ -656,7 +656,10 @@ function readInstant(rows: readonly unknown[]): InstantView | null | undefined {
     (others as number) < 0 ||
     (on ? !isTimestamp(expiresAt) : expiresAt !== null) ||
     (sessionActive ? !isTimestamp(sessionExpires) : sessionExpires !== null) ||
-    (on && !sessionActive)
+    // Talk Now may be on through another of the attorney's signed-in
+    // sessions (another device) before this one has connected; with no other
+    // session on, "on" without a live session does not add up.
+    (on && !sessionActive && (others as number) === 0)
   ) {
     return undefined;
   }
@@ -701,22 +704,14 @@ export async function resolveAttorneySchedule(
       return UNAVAILABLE;
     }
     const today = new Date(now).toISOString().slice(0, 10);
-    // The first read after a sign-in step-up or a cold start can run past its
-    // deadline; one repeat of the reads (never of a write) settles it.
-    const readAll = () =>
-      Promise.all([
+    const [calendarAnswer, ruleAnswer, blackoutAnswer, instantAnswer, zone] =
+      await Promise.all([
         attempt(() => reads.calendar(addDays(today, -1), CALENDAR_READ_DAYS)),
         attempt(() => reads.activeRules()),
         attempt(() => reads.blackoutsEndingAfter(new Date(now).toISOString())),
         attempt(() => reads.instantStatus()),
         attempt(() => reads.timeZone()),
       ]);
-    let answers = await readAll();
-    if (answers.slice(0, 4).some((answer) => rowsOf(answer) === null)) {
-      answers = await readAll();
-    }
-    const [calendarAnswer, ruleAnswer, blackoutAnswer, instantAnswer, zone] =
-      answers;
     const [calendarRows, ruleRows, blackoutRows, instantRows] = [
       calendarAnswer,
       ruleAnswer,
