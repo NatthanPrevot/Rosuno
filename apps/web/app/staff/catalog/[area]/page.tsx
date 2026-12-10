@@ -46,7 +46,7 @@ export default async function PracticeAreaRoute({
   );
   return (
     <StaffFrame
-      title="Marketplace"
+      title="Practice areas"
       subtitle="Practice areas and jurisdictions."
     >
       <PracticeAreaPage

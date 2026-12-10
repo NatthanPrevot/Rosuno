@@ -67,7 +67,7 @@ export default async function JurisdictionLaunchPage({
     list.status === "ready" ? list.jurisdictions : [view.jurisdiction];
   return (
     <StaffFrame
-      title="Marketplace"
+      title="Jurisdictions"
       subtitle="Practice areas and jurisdictions."
     >
       <RecordSplit

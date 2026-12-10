@@ -134,7 +134,7 @@ async function ClosedConsultations({ page }: { readonly page: unknown }) {
   }
   return (
     <StaffFrame
-      title="Bookings & consultations"
+      title="Consultations"
       subtitle="Closed consultations, newest first."
       lead={<p>{OPERATIONS_NOTE}</p>}
       local
@@ -219,7 +219,7 @@ async function AwaitingRequests({ page }: { readonly page: unknown }) {
   }
   return (
     <StaffFrame
-      title="Bookings & consultations"
+      title="Consultations"
       subtitle="Requests waiting for the attorney's response, soonest deadline first."
       local
     >
@@ -302,7 +302,7 @@ async function UpcomingConsultations() {
   }
   return (
     <StaffFrame
-      title="Bookings & consultations"
+      title="Consultations"
       subtitle="Upcoming and live consultations in the next 14 days."
       lead={<p>{OPERATIONS_NOTE}</p>}
       local
@@ -413,7 +413,7 @@ export default async function StaffConsultationsPage({
     : null;
   return (
     <StaffFrame
-      title="Bookings & consultations"
+      title="Consultations"
       subtitle="Consultations waiting for an outcome, and the operations review items."
       lead={<p>{OPERATIONS_NOTE}</p>}
       local

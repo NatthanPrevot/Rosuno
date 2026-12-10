@@ -343,15 +343,15 @@ function PolicyItem({
       !policy.inherited ? (
         <p className="st-itemd">
           This jurisdiction overrides the platform default. End this version in
-          Approvals to inherit the platform default again.
+          Policies to inherit the platform default again.
         </p>
       ) : null}
       {management.capabilities.policies ? (
         <p className="st-itemd">
           <AppLink className="st-link" href={href}>
             {policy.versionId === null
-              ? "Open in Approvals"
-              : "Open this version in Approvals"}
+              ? "Open in Policies"
+              : "Open this version in Policies"}
           </AppLink>
         </p>
       ) : null}
@@ -601,7 +601,7 @@ export function JurisdictionManagementPage({
                     policy?.scope === "platform"
                       ? `/staff/policies?type=${type}&scope=${GLOBAL_SCOPE}`
                       : `/staff/policies?type=${type}&scope=${j.id}`,
-                  link: "Open in Approvals",
+                  link: "Open in Policies",
                 })),
               ...(overview.requiredGates > overview.passedGates
                 ? [

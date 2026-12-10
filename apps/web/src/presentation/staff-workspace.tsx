@@ -250,10 +250,10 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
         label: "Payments",
         icon: ICON.finance,
         views: [
-          { href: "/staff/finance", label: "Payments", surface: "finance" },
+          { href: "/staff/finance", label: "All payments", surface: "finance" },
           {
             href: "/staff/finance/fees",
-            label: "Payments & fees",
+            label: "Fees by jurisdiction",
             surface: "jurisdictions",
           },
           {

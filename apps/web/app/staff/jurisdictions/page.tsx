@@ -101,7 +101,7 @@ export default async function JurisdictionsPage({
   const adding = add === "jurisdiction";
   return (
     <StaffFrame
-      title="Marketplace"
+      title="Jurisdictions"
       subtitle="Practice areas and jurisdictions."
     >
       <div className="st-ph">

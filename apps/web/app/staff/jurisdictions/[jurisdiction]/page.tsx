@@ -85,7 +85,7 @@ export default async function JurisdictionPage({
   const launch = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
   return (
     <StaffFrame
-      title="Marketplace"
+      title="Jurisdictions"
       subtitle="Practice areas and jurisdictions."
       local
     >

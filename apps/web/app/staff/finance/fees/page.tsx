@@ -28,7 +28,7 @@ import { JurisdictionPaymentsAndFees } from "../../catalogs.tsx";
 import { refusalPage, StaffFrame } from "../../frame.tsx";
 
 export const metadata: Metadata = {
-  title: "Payments & fees",
+  title: "Fees by jurisdiction",
   robots: { index: false, follow: false },
 };
 
@@ -44,7 +44,11 @@ export default async function PaymentsAndFeesPage({
   await requireSteppedUp("staff", "/staff/finance/fees", null, searchParams);
   const directory = await resolveJurisdictionDirectory(STAFF_CATALOG_SOURCES);
   if (directory.status !== "ready") {
-    return refusalPage(directory, "/staff/finance/fees", "Payments & fees");
+    return refusalPage(
+      directory,
+      "/staff/finance/fees",
+      "Fees by jurisdiction",
+    );
   }
   const { jurisdiction } = await searchParams;
   const rows = [...directory.rows].sort(
@@ -64,7 +68,7 @@ export default async function PaymentsAndFeesPage({
   const name = rows.find((row) => row.id === chosen)?.name ?? null;
   return (
     <StaffFrame
-      title="Payments & fees"
+      title="Payments"
       subtitle="How each jurisdiction's payments and fees are set, as approved."
       lead={
         <p>
