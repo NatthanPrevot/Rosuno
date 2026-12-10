@@ -505,26 +505,3 @@
     grid-column: 1 / -1;
   }
 }
-
-/* Phone: a one-row header (brand, Sign in, Sign up) with the page links
-   scrolling beneath it, and headlines sized for a narrow screen. */
-@media (max-width: 700px) {
-  .rz .rz-site-header .row > a[href="/for-attorneys"] {
-    display: none;
-  }
-  .rz .rz-site-header .row > .btn {
-    min-height: 36px;
-  }
-  .rz .display {
-    font-size: clamp(38px, 11.5vw, 48px);
-    line-height: 1;
-  }
-  .rz .h2 {
-    font-size: 30px;
-  }
-  /* The four step pictures repeat the words beside them; on a phone they only
-     add scrolling. */
-  .rz .panel.l-h200-dgrid-picenter-sh0-0-0-1-line-e1[aria-hidden="true"] {
-    display: none;
-  }
-}
