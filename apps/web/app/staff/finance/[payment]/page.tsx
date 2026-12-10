@@ -530,41 +530,43 @@ export default async function FinancePaymentPage({
           </Block>
         </div>
       </details>
-      <Block title="Dispute timeline">
-        {disputes.status !== "ready" ? (
-          <p className="st-emd">
-            The dispute events could not be shown right now.
-          </p>
-        ) : (
-          <Timeline
-            items={disputes.events.map((event) => ({
-              key: event.id,
-              at: <LocalTime at={event.detectedAt} />,
-              text: (
-                <>
-                  {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${severityLabelOf(event.severity).toLowerCase()} · `}
-                  {event.status === "resolved" ? (
-                    <>
-                      {"resolved "}
-                      {event.resolvedAt === null ? null : (
-                        <LocalTime at={event.resolvedAt} />
-                      )}
-                    </>
-                  ) : (
-                    "open"
-                  )}
-                  <span className="st-tle">{event.evidence}</span>
-                  {event.resolutionNotes === null ? null : (
-                    <span className="st-tle">{event.resolutionNotes}</span>
-                  )}
-                </>
-              ),
-            }))}
-            none="No dispute is recorded for this payment."
-          />
-        )}
-        <NotAvailableYet reason="what the client and the attorney see of a dispute, and how its outcome is recorded, wait for a decision. A dispute changes nothing here by itself." />
-      </Block>
+      {disputes.status === "ready" && disputes.events.length === 0 ? null : (
+        <Block title="Dispute timeline">
+          {disputes.status !== "ready" ? (
+            <p className="st-emd">
+              The dispute events could not be shown right now.
+            </p>
+          ) : (
+            <Timeline
+              items={disputes.events.map((event) => ({
+                key: event.id,
+                at: <LocalTime at={event.detectedAt} />,
+                text: (
+                  <>
+                    {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${severityLabelOf(event.severity).toLowerCase()} · `}
+                    {event.status === "resolved" ? (
+                      <>
+                        {"resolved "}
+                        {event.resolvedAt === null ? null : (
+                          <LocalTime at={event.resolvedAt} />
+                        )}
+                      </>
+                    ) : (
+                      "open"
+                    )}
+                    <span className="st-tle">{event.evidence}</span>
+                    {event.resolutionNotes === null ? null : (
+                      <span className="st-tle">{event.resolutionNotes}</span>
+                    )}
+                  </>
+                ),
+              }))}
+              none="No dispute is recorded for this payment."
+            />
+          )}
+          <NotAvailableYet reason="what the client and the attorney see of a dispute, and how its outcome is recorded, wait for a decision. A dispute changes nothing here by itself." />
+        </Block>
+      )}
     </RecordPanel>
   );
 }
