@@ -3163,11 +3163,14 @@
         "20261229020000_dev_001_booking_saved_card",
         "20261229030000_dev_001_business_analytics",
         "20261229040000_dev_001_document_policy_removal",
-        "20261229050000_dev_001_review_reports"
+        "20261229050000_dev_001_review_reports",
+        "20261230010000_dev_001_platform_operational_defaults",
+        "20261231010000_dev_001_application_identity",
+        "20261231020000_dev_001_business_analytics_payment_count"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",
-      "updated_at": "2026-12-08T06:19:47Z"
+      "updated_at": "2026-12-10T04:30:00Z"
     }
   ]
 }

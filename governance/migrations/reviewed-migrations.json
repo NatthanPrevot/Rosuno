@@ -4672,6 +4672,58 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier exact-scope body of policy_select_version.",
       "depends_on": ["20261229050000_dev_001_review_reports"]
+    },
+    {
+      "migration_id": "20261231010000_dev_001_application_identity",
+      "migration_kind": "product",
+      "sequence": 172,
+      "artifact_path": "supabase/migrations/20261231010000_dev_001_application_identity.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration; the identity step is configuration and off until staff set it up.",
+      "depends_on": ["20261230010000_dev_001_platform_operational_defaults"]
+    },
+    {
+      "migration_id": "20261231020000_dev_001_business_analytics_payment_count",
+      "migration_kind": "product",
+      "sequence": 173,
+      "artifact_path": "supabase/migrations/20261231020000_dev_001_business_analytics_payment_count.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier body of staff_business_analytics.",
+      "depends_on": ["20261231010000_dev_001_application_identity"]
     }
   ]
 }

@@ -121,3 +121,34 @@ test("BA-4. the chart is a client component: it is given data, never a function"
   assert.doesNotMatch(chart, /readonly \w+\?: \(.*\) =>/);
   assert.doesNotMatch(section, /format=\{/);
 });
+
+test("BA-5. a forward migration counts a payment only where a capture matched", () => {
+  const sql = readFileSync(
+    new URL(
+      "../../../supabase/migrations/20261231020000_dev_001_business_analytics_payment_count.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    sql,
+    /create or replace function public\.staff_business_analytics/,
+  );
+  assert.match(sql, /case when x\.currency is null then 0 else 1 end/);
+  assert.match(
+    sql,
+    /revoke all on function public\.staff_business_analytics\(integer, uuid, text\)/,
+  );
+  assert.match(
+    sql,
+    /grant execute on function public\.staff_business_analytics\(integer, uuid, text\) to authenticated/,
+  );
+  const original = readFileSync(
+    new URL(
+      "../../../supabase/migrations/20261229030000_dev_001_business_analytics.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(original, /else 1 end\), 0\)::bigint/);
+});
