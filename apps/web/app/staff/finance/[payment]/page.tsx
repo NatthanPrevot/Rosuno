@@ -129,29 +129,20 @@ export default async function FinancePaymentPage({
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/finance/[payment]", "Finance", params);
   }
-  const disputes = await resolveFinanceDisputeTimeline(
-    FINANCE_SOURCES,
-    paymentId,
-  );
-  // DEV-001 pass 3 (REC-4): the Consultation of this payment's Request, for
-  // its record link (shown without it when there is none or it cannot be
-  // read).
-  const consultationId = await resolveFinancePaymentConsultation(
-    FINANCE_SOURCES,
-    paymentId,
-  );
-  // DEV-001 pass 8 (hosted E2E D12): the payment's attorney.
-  const parties =
-    (await resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])).get(
-      paymentId,
-    ) ?? null;
+  // These four reads are independent of one another (each keeps its own
+  // refusal), so they run together rather than one after the other.
+  const [disputes, consultationId, partiesByPayment, refundRequests] =
+    await Promise.all([
+      resolveFinanceDisputeTimeline(FINANCE_SOURCES, paymentId),
+      // The Consultation of this payment's Request, for its record link.
+      resolveFinancePaymentConsultation(FINANCE_SOURCES, paymentId),
+      // The payment's attorney.
+      resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId]),
+      // Each refund request and its recorded outcome (null when unreadable).
+      resolvePaymentRefundRequests(FINANCE_SOURCES, paymentId),
+    ]);
+  const parties = partiesByPayment.get(paymentId) ?? null;
   const { payment, ledger, receipts, refundable } = view;
-  // DEV-001 release 6 (pass 18d): each refund request and its recorded
-  // outcome (null when they could not be read).
-  const refundRequests = await resolvePaymentRefundRequests(
-    FINANCE_SOURCES,
-    paymentId,
-  );
   // DEV-001 pass 16c: the request in words (its identifier under Technical
   // details).
   const requestText = `${payment.requestPath === "instant" ? "Talk Now" : "Scheduled"} request · ${
