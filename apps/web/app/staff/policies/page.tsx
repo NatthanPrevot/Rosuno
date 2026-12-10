@@ -248,7 +248,15 @@ export default async function PolicyConfigurationPage({
             capability for.
           </p>
         ) : (
-          <Disclosure summary="Create a draft policy version">
+          <Disclosure
+            summary="Create a draft policy version"
+            open={
+              view.policyTypes.some(
+                (option) => option.value === view.filter.type,
+              ) &&
+              view.scopes.some((option) => option.value === view.filter.scope)
+            }
+          >
             <BoundNotice
               complete={view.policyTypesComplete}
               noun="policy types"
@@ -266,6 +274,8 @@ export default async function PolicyConfigurationPage({
               developmentAllowed={view.developmentAllowed}
               regulatoryModes={view.regulatoryModes}
               areas={view.areas}
+              initialType={view.filter.type}
+              initialScope={view.filter.scope}
             />
           </Disclosure>
         )

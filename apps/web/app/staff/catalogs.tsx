@@ -327,9 +327,14 @@ function PolicyItem({
       }
     >
       {summary === null || summary.rows.length === 0 ? null : (
-        <KeyValues
-          items={summary.rows.map((row) => [row.label, row.value] as const)}
-        />
+        <details className="st-tech">
+          <summary>{`See the ${summary.rows.length} settings`}</summary>
+          <div className="st-tech-body">
+            <KeyValues
+              items={summary.rows.map((row) => [row.label, row.value] as const)}
+            />
+          </div>
+        </details>
       )}
       {policy.outcome === "selected" && !policy.readable ? (
         <p className="st-itemd">
