@@ -351,8 +351,11 @@ export function BusinessSection({
         <>
           <h2 className="st-h2">Financial performance</h2>
           <p>
-            Captured payments in {rangeLabel}, per currency. Amounts are never
-            added across currencies.
+            Gross volume is what clients paid, not Rosuno&apos;s revenue: it
+            includes the attorneys&apos; share. Platform fees are counted when a
+            payment is captured and are not final revenue until the consultation
+            is complete and any refund is settled. Amounts are never added
+            across currencies ({rangeLabel}).
           </p>
           <PanelGrid>
             {Object.entries(analytics.finance)
@@ -388,14 +391,18 @@ export function BusinessSection({
                       </thead>
                       <tbody>
                         <tr>
-                          <th scope="row">Captured</th>
+                          <th scope="row">
+                            Gross volume (client payments captured)
+                          </th>
                           <td className="r num">{money(captured, currency)}</td>
                           <td className="r num">
                             {money(capturedBefore, currency)}
                           </td>
                         </tr>
                         <tr>
-                          <th scope="row">Platform fee</th>
+                          <th scope="row">
+                            Rosuno platform fees on those payments
+                          </th>
                           <td className="r num">{money(fee, currency)}</td>
                           <td className="r num">
                             {money(
@@ -409,6 +416,18 @@ export function BusinessSection({
                           <td className="r num">{money(refunded, currency)}</td>
                           <td className="r num">
                             {money(figures.previous.refunded ?? 0, currency)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Volume after refunds</th>
+                          <td className="r num">
+                            {money(captured - refunded, currency)}
+                          </td>
+                          <td className="r num">
+                            {money(
+                              capturedBefore - (figures.previous.refunded ?? 0),
+                              currency,
+                            )}
                           </td>
                         </tr>
                         <tr>
