@@ -80,15 +80,12 @@ export default async function JurisdictionPage({
   }
   // The existing lifecycle and launch parts, where the caller's capability
   // opens them (each is refused on its own otherwise).
-  const facts = await resolveJurisdiction(
-    STAFF_CONFIGURATION_SOURCES,
-    jurisdiction,
-  );
-  const launch = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
-  const identity = await resolveIdentityConfig(
-    STAFF_IDENTITY_SOURCES,
-    jurisdiction,
-  );
+  // Independent reads, started together.
+  const [facts, launch, identity] = await Promise.all([
+    resolveJurisdiction(STAFF_CONFIGURATION_SOURCES, jurisdiction),
+    resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction),
+    resolveIdentityConfig(STAFF_IDENTITY_SOURCES, jurisdiction),
+  ]);
   return (
     <StaffFrame
       title="Jurisdictions"

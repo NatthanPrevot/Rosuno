@@ -173,16 +173,14 @@ export default async function PolicyConfigurationPage({
   const groups = groupsOf(view.versions);
   // The platform defaults and each jurisdiction's readiness, on the first
   // unfiltered page only; a global holder's view, absent for anyone else.
-  const defaults =
+  // Independent reads, started together.
+  const [defaults, disclosure, documentPolicy] = await Promise.all([
     !filtered && view.pager.page === 1
-      ? await resolvePlatformDefaults(STAFF_CATALOG_SOURCES)
-      : null;
-  const disclosure = view.canChange
-    ? await resolveMaterialDisclosure(STAFF_MATERIAL_SOURCES)
-    : null;
-  const documentPolicy = view.canChange
-    ? await resolveDocumentPolicy(STAFF_MATERIAL_SOURCES)
-    : null;
+      ? resolvePlatformDefaults(STAFF_CATALOG_SOURCES)
+      : null,
+    view.canChange ? resolveMaterialDisclosure(STAFF_MATERIAL_SOURCES) : null,
+    view.canChange ? resolveDocumentPolicy(STAFF_MATERIAL_SOURCES) : null,
+  ]);
   return (
     <StaffFrame
       title="Policies"
