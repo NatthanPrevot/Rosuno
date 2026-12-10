@@ -982,6 +982,11 @@ const MVP001_STAFF_APP = [
   // DEV-001 pass 5: the practice-area review (queue, one membership's review,
   // its one server action module and its forms); their own contract is
   // staff-practice-areas.test.mjs.
+  // DEV-001 (application identity): the staff identity setting and decision
+  // (one server action module and its forms); the contract is in
+  // step-up-routes.test.mjs and the identity test.
+  "app/staff/verification/identity-actions.ts",
+  "app/staff/verification/identity-forms.tsx",
   "app/staff/verification/practice-areas/[authorisation]/page.tsx",
   "app/staff/verification/practice-areas/actions.ts",
   "app/staff/verification/practice-areas/forms.tsx",

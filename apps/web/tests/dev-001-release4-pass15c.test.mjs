@@ -446,7 +446,7 @@ test("15C-4. 'Name shown to clients' starts from the account's own name when non
   // credential options.
   assert.ok(
     page.includes(
-      "const [standing, choices] = await Promise.all([\n      resolveAccountStanding(ACCOUNT_STANDING_SOURCES),",
+      "const [standing, choices, identityView] = await Promise.all([\n      resolveAccountStanding(ACCOUNT_STANDING_SOURCES),",
     ),
   );
   // DEV-001 release 5 (pass 16b) re-pin: the name starts from the

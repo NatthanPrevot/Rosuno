@@ -32,6 +32,8 @@
 // jurisdiction nothing refers to, its deletion (otherwise retire it through
 // its status). Nothing on the page activates anything.
 
+import { resolveIdentityConfig } from "../../../../src/application/staff-identity.ts";
+import { STAFF_IDENTITY_SOURCES } from "../../../../src/infrastructure/staff/staff-identity-adapter.ts";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
@@ -83,6 +85,10 @@ export default async function JurisdictionPage({
     jurisdiction,
   );
   const launch = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
+  const identity = await resolveIdentityConfig(
+    STAFF_IDENTITY_SOURCES,
+    jurisdiction,
+  );
   return (
     <StaffFrame
       title="Jurisdictions"
@@ -94,6 +100,7 @@ export default async function JurisdictionPage({
         references={view.references}
         facts={facts.status === "ready" ? facts : null}
         launch={launch.status === "ready" ? launch : null}
+        identity={identity.status === "ready" ? identity.config : null}
       />
     </StaffFrame>
   );

@@ -99,12 +99,19 @@ const SINGLE_FACTOR_ACTIONS = Object.freeze({
     'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
   "app/attorney/offers/actions.ts":
     'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  // DEV-001 (application identity): the applicant's own identity step.
+  "app/attorney/identity/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
   "app/attorney/schedule/actions.ts":
     'stepUpRefusal("attorney", scope ?? undefined)',
 });
 
 const GATED_ACTIONS = {
   "app/attorney/professional/actions.ts": "attorney",
+  // DEV-001 (application identity): the applicant's identity step and the
+  // staff setting and decision.
+  "app/attorney/identity/actions.ts": "attorney",
+  "app/staff/verification/identity-actions.ts": "staff",
   // MVP-001 S4: the attorney schedule changes and its heartbeat.
   "app/attorney/schedule/actions.ts": "attorney",
   // MVP-001 S6 PS-A3: the attorney's offer price and withdrawal changes.
@@ -717,6 +724,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
       // changes" (one plan of the same two writes).
       "app/attorney/offers/actions.ts": 3,
+      // DEV-001 (application identity): the applicant's type, file, correction
+      // and opening (four) and the staff setting, decision and opening (three).
+      "app/attorney/identity/actions.ts": 4,
+      "app/staff/verification/identity-actions.ts": 3,
     };
     const verification = file === "app/staff/verification/actions.ts";
     const offers = file === "app/attorney/offers/actions.ts";
@@ -993,6 +1004,10 @@ export const ACCOUNT_STANDING_SOURCES = delegate;
 // DEV-001 release 5 (pass 16b): the practice-area reviews the staff record
 // decides in place (a stopped page reads none).
 export const STAFF_PRACTICE_AREA_SOURCES = delegate;
+// DEV-001 (application identity): the applicant's identity step and the
+// staff identity items (a stopped page reads none).
+export const IDENTITY_SOURCES = delegate;
+export const STAFF_IDENTITY_SOURCES = delegate;
 // DEV-001 release 6 (pass 18a): the activation read and command, and
 // whether this is Staging or development (each asked only past the gate).
 export const ACTIVATION_SOURCES = delegate;
@@ -1138,6 +1153,10 @@ const WIRED = {
   // DEV-001 release 5 (pass 16b): the staff record's practice-area reviews
   // (a stopped page reads none of them).
   "src/infrastructure/staff/staff-practice-area-adapter.ts": "wiring.mjs",
+  // DEV-001 (application identity): the applicant's identity step and the
+  // staff record's identity items (a stopped page reads none).
+  "src/infrastructure/professional/identity-adapter.ts": "wiring.mjs",
+  "src/infrastructure/staff/staff-identity-adapter.ts": "wiring.mjs",
   // DEV-001 release 6 (pass 18b): the staff dashboard's and finance view's
   // read-path drain (a stopped page schedules none).
   "src/infrastructure/jobs/read-path-drain.ts": "read-path-drain.mjs",

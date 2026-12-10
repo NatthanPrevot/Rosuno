@@ -4209,6 +4209,16 @@ const RPC_OCCURRENCES = Object.freeze({
   // two more reads (attorney_consultation_client_zones,
   // attorney_released_times), each called by its literal name once // DEV-001
   ["src/infrastructure/consultations/time-change-adapter.ts"]: 9,
+  // DEV-001 (application identity, 20261231010000): the applicant's own
+  // identity state read and three commands (attorney_identity_state,
+  // attorney_save_identity_item, resource_begin_identity_document,
+  // attorney_resubmit_identity_item), and the staff setting read and command
+  // and the package read and decision (staff_identity_requirements,
+  // staff_set_identity_requirements, staff_identity_package,
+  // staff_decide_identity_item), each called by its literal name once
+  // through the request's own session (the database derives the caller).
+  ["src/infrastructure/professional/identity-adapter.ts"]: 4,
+  ["src/infrastructure/staff/staff-identity-adapter.ts"]: 4,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.

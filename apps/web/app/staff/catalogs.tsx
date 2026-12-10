@@ -13,6 +13,11 @@
 // one of catalog-forms.tsx, posting to its server action, which checks the
 // caller again before the database decides.
 
+import {
+  identityTypesText,
+  type IdentityConfig,
+} from "../../src/application/staff-identity.ts";
+import { IdentitySettingForm } from "./verification/identity-forms.tsx";
 import type { ReactNode } from "react";
 
 import {
@@ -493,12 +498,15 @@ export function JurisdictionManagementPage({
   references,
   facts,
   launch,
+  identity,
 }: {
   readonly management: JurisdictionManagement;
   readonly references: readonly CatalogReference[] | null;
   // Null when the caller's capability does not open that part.
   readonly facts: Facts | null;
   readonly launch: Launch | null;
+  // The identity check's setting; null when it could not be read.
+  readonly identity: IdentityConfig | null;
 }) {
   const j = management.jurisdiction;
   const overview = management.overview;
@@ -890,8 +898,12 @@ export function JurisdictionManagementPage({
           <KeyValues
             items={[
               [
-                "Identity verification of attorneys",
-                "Off (not required). It is not switched on anywhere by default.",
+                "Identity check on applications",
+                identity === null
+                  ? "Not shown"
+                  : identity.required
+                    ? `On: ${identity.idTypes.map((t) => t.label).join(", ")}${identity.dateOfBirthRequired ? ", with date of birth" : ""}`
+                    : "Off. Nothing is asked until you set it up below.",
               ],
               [
                 "Licence verification",
@@ -905,6 +917,19 @@ export function JurisdictionManagementPage({
               ],
             ]}
           />
+          {identity === null || facts === null ? null : (
+            <details className="st-tech st-act-details">
+              <summary>Set up the identity check</summary>
+              <div className="st-tech-body">
+                <IdentitySettingForm
+                  jurisdiction={j.id}
+                  required={identity.required}
+                  dateOfBirthRequired={identity.dateOfBirthRequired}
+                  types={identityTypesText(identity)}
+                />
+              </div>
+            </details>
+          )}
           <div className="st-links">
             <AppLink
               className="btn btn-quiet btn-sm"

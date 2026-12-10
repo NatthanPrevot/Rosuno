@@ -242,6 +242,10 @@ const SINGLE_FACTOR_ACTION_CALLS = Object.freeze({
     'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
   "app/attorney/practice-areas/actions.ts":
     'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  // DEV-001 (application identity): the applicant's own identity step, part
+  // of the application a never-enrolled account prepares.
+  "app/attorney/identity/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
   "app/attorney/offers/actions.ts":
     'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
   "app/attorney/schedule/actions.ts":

@@ -84,6 +84,10 @@ export const OFFER_SOURCES = Object.freeze({});
 export const ATTORNEY_SCHEDULE_SOURCES = Object.freeze({});
 export const PRACTICE_AREA_SOURCES = delegate;
 export const ATTORNEY_PHOTO_SOURCES = Object.freeze({});
+// DEV-001 (application identity): the applicant's identity step and the
+// staff record's identity items answer nothing usable here (unavailable).
+export const IDENTITY_SOURCES = Object.freeze({});
+export const STAFF_IDENTITY_SOURCES = Object.freeze({});
 // DEV-001 release 6 (pass 18a): never Staging or development here (no test
 // configuration marker).
 export const isPreProductionEnvironment = () => false;
@@ -126,6 +130,11 @@ const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 
 write("wiring.mjs", WIRING);
+write("identity-forms.mjs", "export const IdentityCard = () => null;\n");
+write(
+  "staff-identity-forms.mjs",
+  "export const IdentityFileButton = () => null, IdentityReviewForm = () => null;\n",
+);
 write("next-server.mjs", NEXT_SERVER);
 write("actions.mjs", ACTIONS);
 write("attorney-gate.mjs", gateFor("attorney"));
@@ -591,6 +600,13 @@ write(
     // answers nothing usable, so the section says so).
     "../practice-areas/cards.tsx": target("pa-cards.mjs"),
     "../practice-areas/forms.tsx": target("pa-forms.mjs"),
+    // DEV-001 (application identity): the identity step, here unavailable.
+    "../../../src/application/attorney-identity.ts": real(
+      "src/application/attorney-identity.ts",
+    ),
+    "../../../src/infrastructure/professional/identity-adapter.ts":
+      target("wiring.mjs"),
+    "../identity/forms.tsx": target("identity-forms.mjs"),
     // DEV-001 pass 15c: the account's own name and email address (the
     // centralized account standing), linked as written.
     "../../../src/application/workspace-routing.ts": real(
@@ -773,6 +789,13 @@ write(
       "src/presentation/practice-area-labels.ts",
     ),
     "./practice-areas/forms.tsx": target("staff-pa-forms.mjs"),
+    // DEV-001 (application identity): the applicant's identity items.
+    "../../../src/application/staff-identity.ts": real(
+      "src/application/staff-identity.ts",
+    ),
+    "../../../src/infrastructure/staff/staff-identity-adapter.ts":
+      target("wiring.mjs"),
+    "./identity-forms.tsx": target("staff-identity-forms.mjs"),
     // DEV-001 release 5, pass 16c: a supporting document's same-origin
     // preview address for its tile.
     "../../../src/presentation/staff-document-preview.ts": real(
