@@ -872,10 +872,10 @@ test("P18D-10. the new staff pages render on the server per request, ask the ste
   // The payment record: the money summary and the refunds first, the ledger
   // and the provider events collapsed under one summary.
   const payment = flat(read("app/staff/finance/[payment]/page.tsx"));
-  assert.ok(payment.includes("Money summary"));
+  assert.ok(payment.includes("moneySummaryOf(payment)"));
   assert.ok(
     payment.includes(
-      '<details className="st-tech"> <summary>Ledger and provider events</summary>',
+      '<details className="st-tech"> <summary>Payment record, ledger and provider events</summary>',
     ),
   );
   // The new CSS rules exist (no inline style anywhere).

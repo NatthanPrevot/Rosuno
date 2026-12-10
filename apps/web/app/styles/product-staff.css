@@ -1957,6 +1957,29 @@
   font-size: 0.875rem;
 }
 
+/* The payment record: the money in words, then the actions as buttons. */
+.W.st .st-payhero {
+  margin: 8px 0 4px;
+}
+.W.st .st-payacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 8px;
+}
+.W.st .st-payacts > .st-act-details[open] {
+  flex: 1 1 100%;
+}
+.W.st .st-act-primary > summary {
+  background: var(--ink);
+  color: #fff;
+  box-shadow: none;
+}
+.W.st .st-act-primary[open] > summary {
+  background: var(--ink);
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped
