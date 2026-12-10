@@ -1377,3 +1377,11 @@ body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
     display: none;
   }
 }
+
+@media (max-width: 700px) {
+  /* The Talk Now panel keeps its switch, state and settings link; the sign-out
+     reminder waits for the settings page. */
+  .w-talk .w-toff {
+    display: none;
+  }
+}
