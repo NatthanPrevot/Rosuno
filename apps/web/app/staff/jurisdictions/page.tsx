@@ -58,6 +58,7 @@ import { requireSteppedUp } from "../../account/gate.ts";
 import { DirectoryFilters, DirectoryTable } from "../catalogs.tsx";
 import { BoundNotice, refusalPage, StaffFrame } from "../frame.tsx";
 import { AddJurisdictionPanel } from "../marketplace.tsx";
+import { Disclosure } from "../../../src/presentation/design-system.tsx";
 import { CredentialOptionsPanel } from "./credential-options.tsx";
 
 export const metadata: Metadata = {
@@ -138,10 +139,12 @@ export default async function JurisdictionsPage({
         practice area or adopts a policy.
       </p>
       {options.status === "ready" && options.canManage ? (
-        <CredentialOptionsPanel
-          licenseTypes={options.licenseTypes}
-          coverageTypes={options.coverageTypes}
-        />
+        <Disclosure summary="Licence and insurance options applicants choose from">
+          <CredentialOptionsPanel
+            licenseTypes={options.licenseTypes}
+            coverageTypes={options.coverageTypes}
+          />
+        </Disclosure>
       ) : null}
     </StaffFrame>
   );

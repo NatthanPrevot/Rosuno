@@ -22,6 +22,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveFinanceSummary } from "../../../../src/application/operations-workspace.ts";
+import { moneyText } from "../../../../src/presentation/request-labels.ts";
 import { OPERATIONS_WORKSPACE_SOURCES } from "../../../../src/infrastructure/staff/operations-adapter.ts";
 import {
   Alert,
@@ -183,7 +184,7 @@ export default async function FinanceSummaryPage({
                   <th scope="col">Direction</th>
                   <th scope="col">Currency</th>
                   <th scope="col" className="r">
-                    Total (minor units)
+                    Total
                   </th>
                 </tr>
               </thead>
@@ -202,7 +203,9 @@ export default async function FinanceSummaryPage({
                         {entry.direction === "debit" ? "Debit" : "Credit"}
                       </td>
                       <td>{entry.currency}</td>
-                      <td className="r num">{entry.amountMinor}</td>
+                      <td className="r num">
+                        {moneyText(entry.amountMinor, entry.currency)}
+                      </td>
                     </tr>
                   ))
                 )}
