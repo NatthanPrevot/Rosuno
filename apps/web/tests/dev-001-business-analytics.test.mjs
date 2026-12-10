@@ -106,3 +106,18 @@ test("BA-3. the migration is gated, definer-pinned, and callable by authenticate
     /grant execute on function public\.staff_business_analytics\(integer, uuid, text\) to authenticated;/,
   );
 });
+
+test("BA-4. the chart is a client component: it is given data, never a function", async () => {
+  const { readFileSync } = await import("node:fs");
+  const chart = readFileSync(
+    new URL("../app/staff/analytics/trend-chart.tsx", import.meta.url),
+    "utf8",
+  );
+  const section = readFileSync(
+    new URL("../app/staff/analytics/business-section.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(chart, /^"use client";/);
+  assert.doesNotMatch(chart, /readonly \w+\?: \(.*\) =>/);
+  assert.doesNotMatch(section, /format=\{/);
+});

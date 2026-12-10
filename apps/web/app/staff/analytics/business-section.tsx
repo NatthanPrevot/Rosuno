@@ -466,7 +466,7 @@ export function BusinessSection({
                       label={`Captured per day in ${currency} over ${rangeLabel}`}
                       unit={currency}
                       points={figures.trend}
-                      format={(value) => money(value, currency)}
+                      currency={currency}
                     />
                   </Panel>
                 );
