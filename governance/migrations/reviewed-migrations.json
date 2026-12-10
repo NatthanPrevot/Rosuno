@@ -4724,6 +4724,32 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier body of staff_business_analytics.",
       "depends_on": ["20261231010000_dev_001_application_identity"]
+    },
+    {
+      "migration_id": "20261231030000_dev_001_scheduled_timing_terms_at_acceptance",
+      "migration_kind": "product",
+      "sequence": 174,
+      "artifact_path": "supabase/migrations/20261231030000_dev_001_scheduled_timing_terms_at_acceptance.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier body of consultation_timing_create and retire the trigger; the recorded terms stay.",
+      "depends_on": ["20261231020000_dev_001_business_analytics_payment_count"]
     }
   ]
 }
