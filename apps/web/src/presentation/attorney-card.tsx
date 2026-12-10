@@ -384,6 +384,24 @@ export function AttorneyCard({
           )}
         </h3>
         {area === null ? null : <p className="area">{area}</p>}
+        {/* The rating again, beside the name, for the phone layout only
+            (hidden on larger screens, where the facts list shows it). */}
+        {rating === null || rating.count < 1 ? null : (
+          <p className="mrate">
+            <svg
+              className="star"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z" />
+            </svg>{" "}
+            <b>{rating.average.toFixed(1)}</b>
+            {` · ${rating.count} ${rating.count === 1 ? "review" : "reviews"}`}
+          </p>
+        )}
         {/* DEV-001 release 6 (pass 18g; owner decision #56): focus areas
             the attorney chose, never a verified certification. */}
         {focusLine === null ? null : (

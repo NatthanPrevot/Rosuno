@@ -1353,23 +1353,95 @@ body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
   .rz .finder .lbl > span {
     display: none;
   }
-  /* Attorney cards on a phone: a short portrait band, so the name, price and
-     the action are all in view without scrolling past a large photo. */
-  .rz .acard .portrait {
-    aspect-ratio: 16 / 7;
+  /* Attorney cards on a phone: a compact header (portrait, name, practice
+     area, rating, availability) above the facts, prices and actions, the way
+     a messaging or directory app lays out a person. The desktop card is
+     untouched. */
+  .rz .acard {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    column-gap: 14px;
+    align-content: start;
+    padding: 16px;
   }
+  .rz .acard .portrait {
+    display: contents;
+  }
+  .rz .acard .rz-portrait__img,
   .rz .acard .rz-portrait__initials {
-    font-size: 30px;
+    position: static;
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    width: 84px;
+    height: 84px;
+    border-radius: 16px;
+    object-fit: cover;
+    object-position: 50% 24%;
+    background: var(--paper-2);
+    font-size: 28px;
+  }
+  .rz .acard .status {
+    position: static;
+    grid-column: 2;
+    grid-row: 4;
+    justify-self: start;
+    align-self: end;
+    height: 26px;
+    padding: 0 9px;
+    box-shadow: inset 0 0 0 1px var(--line-2);
+    background: var(--page);
+    font-size: 12px;
   }
   .rz .acard .bd {
-    padding: 12px 10px 10px;
+    display: contents;
+  }
+  .rz .acard .name {
+    grid-column: 2;
+    grid-row: 1;
+    padding-right: 38px;
+    font-size: 18px;
+  }
+  .rz .acard .area {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 2px;
+    font-size: 14px;
+  }
+  .rz .acard .mrate {
+    display: block;
+    grid-column: 2;
+    grid-row: 3;
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .rz .acard .mrate b {
+    color: var(--ink);
+  }
+  .rz .acard .mrate .star {
+    color: var(--star);
+  }
+  .rz .acard .spec {
+    display: none;
   }
   .rz .acard .info {
-    margin-top: 12px;
-    gap: 8px 12px;
+    grid-column: 1 / -1;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .rz .acard .info .i:has(.star) {
+    display: none;
   }
   .rz .acard .dur {
+    grid-column: 1 / -1;
     margin-top: 14px;
+  }
+  .rz .acard .acts {
+    grid-column: 1 / -1;
+    margin-top: 12px;
   }
   /* The four step pictures repeat the words beside them; on a phone they only
      add scrolling. */
@@ -1384,4 +1456,8 @@ body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
   .w-talk .w-toff {
     display: none;
   }
+}
+
+.acard .mrate {
+  display: none;
 }
