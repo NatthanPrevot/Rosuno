@@ -31,7 +31,9 @@ const trends = (days) =>
   ["trend_requests", "trend_completed"].flatMap((section) =>
     Array.from({ length: days }, (_, i) => row(section, "trend", day(i), i)),
   );
-const base = (days = 7) => [
+// The database's series runs from the day the window starts on through
+// today: the window's days plus one.
+const base = (days = 8) => [
   ...counted(),
   ...trends(days),
   row("by_jurisdiction", "current", ID, 3, "Ontario"),
@@ -42,7 +44,7 @@ test("BA-1. the rows read strictly, finance only when it is present", () => {
   const plain = readBusinessAnalytics(base(), 7);
   assert.equal(plain.sections.requests.current.total, 1);
   assert.equal(plain.sections.funnel.previous.completed, 4);
-  assert.equal(plain.requestsTrend.length, 7);
+  assert.equal(plain.requestsTrend.length, 8);
   assert.equal(plain.byJurisdiction[0].name, "Ontario");
   assert.equal(plain.finance, null);
   const rich = readBusinessAnalytics(
@@ -64,6 +66,7 @@ test("BA-2. anything unexpected makes the whole read unavailable", () => {
   assert.equal(readBusinessAnalytics(null, 7), null);
   assert.equal(readBusinessAnalytics(base().slice(1), 7), null);
   assert.equal(readBusinessAnalytics(base(30), 7), null);
+  assert.equal(readBusinessAnalytics(base(7), 7), null);
   for (const bad of [
     row("requests", "current", "total", -1),
     row("requests", "now", "total", 1),
