@@ -1980,6 +1980,18 @@
   background: var(--ink);
 }
 
+/* The fee calculation preview: the two amounts people look for stand out. */
+.W.st .st-fee-preview .fld {
+  margin-bottom: 12px;
+  max-width: 260px;
+}
+.W.st .st-fee-lines .st-fee-total dt,
+.W.st .st-fee-lines .st-fee-total dd {
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 14px;
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

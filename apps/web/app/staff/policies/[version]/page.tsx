@@ -46,6 +46,7 @@ import {
   POLICY_STATUS_LABELS,
   recordedStateLabel,
 } from "../../../../src/presentation/staff-configuration-labels.ts";
+import { TryAmounts } from "../../../../src/presentation/try-amounts.tsx";
 import { TechnicalDetails } from "../../../../src/presentation/staff-record.tsx";
 import {
   Block,
@@ -248,6 +249,7 @@ export default async function PolicyVersionPage({
           />
         </TechnicalDetails>
       </Block>
+      <TryAmounts typeCode={v.typeCode} parameters={v.parameters} />
       {view.predecessor === null ? null : (
         <Block title={`Changes from ${view.predecessor.label}`}>
           <SettingsDiff
