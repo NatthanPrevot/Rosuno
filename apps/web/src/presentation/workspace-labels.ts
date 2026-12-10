@@ -90,8 +90,7 @@ export const ATTORNEY_NAVIGATION_LABEL = "Attorney workspace";
 
 // DEV-001 release 5, pass 16c: the pages that say it show every time in
 // the viewer's own zone.
-export const TIMES_NOTE =
-  "Times are shown in your own time zone and come from the server.";
+export const TIMES_NOTE = "Times are shown in your own time zone.";
 
 export const MESSAGING_STATUS_LABELS: Readonly<Record<MessagingStatus, Label>> =
   Object.freeze({
@@ -180,7 +179,7 @@ export const PRIVACY_NOT_AVAILABLE =
 // ---------------------------------------------------------------------------
 
 export const DASHBOARD_INTRO =
-  "A summary of your workspace at the moment this page was loaded. Each section links to the page where you act.";
+  "A summary of your workspace as of this page loading. Each section links to the page where you act.";
 export const SECTION_UNAVAILABLE = "This section could not be shown right now.";
 
 export function pendingText(instant: number, scheduled: number): string {

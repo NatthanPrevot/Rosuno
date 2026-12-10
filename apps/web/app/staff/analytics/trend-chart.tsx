@@ -5,6 +5,8 @@
 // <title> per day for hover and assistive technology. The same numbers are in
 // the table beside it, so the chart is never the only way to read them.
 
+import { moneyText } from "../../../src/presentation/request-labels.ts";
+
 const WIDTH = 640;
 const HEIGHT = 160;
 const LEFT = 36;
@@ -18,14 +20,17 @@ export function TrendChart({
   label,
   unit,
   points,
-  format,
+  currency,
 }: {
   readonly label: string;
   readonly unit: string;
   readonly points: readonly ChartPoint[];
-  readonly format?: (value: number) => string;
+  // Amounts in minor units of this currency; plain counts when absent. (Data,
+  // not a function: this component is rendered from the server.)
+  readonly currency?: string;
 }) {
-  const show = format ?? ((value: number) => String(value));
+  const show = (value: number) =>
+    currency === undefined ? String(value) : moneyText(value, currency);
   const peak = Math.max(1, ...points.map((p) => p.value));
   const plotW = WIDTH - LEFT - RIGHT;
   const plotH = HEIGHT - TOP - BOTTOM;

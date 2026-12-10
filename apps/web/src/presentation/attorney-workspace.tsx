@@ -359,14 +359,14 @@ export function Sidebar({
           live ? (
             <p className="w-tword aw-tword-live">
               <i aria-hidden="true"></i>
-              <span className="aw-tword-on">On · taking urgent requests</span>
+              <span className="aw-tword-on">On</span>
               <span className="aw-tword-off">Off</span>
             </p>
           ) : null
         ) : (
           <p className="w-tword">
             <i aria-hidden="true"></i>
-            {talk ? "On · taking urgent requests" : "Off"}
+            {talk ? "On" : "Off"}
           </p>
         )}
         {/* DEV-001 release 4 (pass 14b): the slot the workspace presence

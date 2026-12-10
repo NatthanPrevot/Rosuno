@@ -84,7 +84,7 @@ export default async function CatalogPage({
   );
   return (
     <StaffFrame
-      title="Marketplace"
+      title="Practice areas"
       subtitle="Practice areas and jurisdictions."
     >
       <div className="st-ph">

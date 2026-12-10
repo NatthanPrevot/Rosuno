@@ -13,6 +13,11 @@
 // one of catalog-forms.tsx, posting to its server action, which checks the
 // caller again before the database decides.
 
+import {
+  identityTypesText,
+  type IdentityConfig,
+} from "../../src/application/staff-identity.ts";
+import { IdentitySettingForm } from "./verification/identity-forms.tsx";
 import type { ReactNode } from "react";
 
 import {
@@ -46,7 +51,7 @@ import {
   READINESS_NOTES,
   relationWords,
 } from "../../src/presentation/catalog-labels.ts";
-import { Alert } from "../../src/presentation/design-system.tsx";
+import { Disclosure, Alert } from "../../src/presentation/design-system.tsx";
 import { DEVELOPMENT_TEST_POLICIES } from "../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
 import { RecordedNotice } from "../../src/presentation/recorded-notice.tsx";
@@ -175,7 +180,35 @@ const DIRECTORY_COLUMNS = [
   "Attorneys",
 ] as const;
 
+// A jurisdiction nobody has started on (still unsupported, no attorney) is
+// folded away, so the list leads with the places the marketplace is working on.
+const started = (row: JurisdictionOverview): boolean =>
+  row.state !== "unsupported" || row.licensedAttorneys > 0;
+
 export function DirectoryTable({
+  rows,
+  filtered,
+}: {
+  readonly rows: readonly JurisdictionOverview[];
+  readonly filtered: boolean;
+}) {
+  const active = filtered ? rows : rows.filter(started);
+  const idle = filtered ? [] : rows.filter((row) => !started(row));
+  return (
+    <>
+      <DirectoryRows rows={active} filtered={filtered} />
+      {idle.length === 0 ? null : (
+        <Disclosure
+          summary={`${idle.length} ${idle.length === 1 ? "jurisdiction" : "jurisdictions"} not started`}
+        >
+          <DirectoryRows rows={idle} filtered={true} />
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+function DirectoryRows({
   rows,
   filtered,
 }: {
@@ -195,7 +228,7 @@ export function DirectoryTable({
             title={
               filtered
                 ? "No jurisdiction matches these filters."
-                : "There are no jurisdictions you can read yet."
+                : "No jurisdiction is started yet. Open one below to begin."
             }
           />
         ) : null}
@@ -224,12 +257,12 @@ export function DirectoryTable({
               </Cell>
               <Cell label="Launch gates">
                 {row.requiredGates === 0
-                  ? "None defined"
+                  ? "—"
                   : `${row.passedGates} of ${row.requiredGates} passed`}
               </Cell>
               <Cell label="Attorneys">
                 {row.licensedAttorneys === 0
-                  ? "None yet"
+                  ? "—"
                   : `${row.approvedAttorneys} approved of ${row.licensedAttorneys}`}
               </Cell>
             </ListRow>
@@ -299,9 +332,14 @@ function PolicyItem({
       }
     >
       {summary === null || summary.rows.length === 0 ? null : (
-        <KeyValues
-          items={summary.rows.map((row) => [row.label, row.value] as const)}
-        />
+        <details className="st-tech">
+          <summary>{`See the ${summary.rows.length} settings`}</summary>
+          <div className="st-tech-body">
+            <KeyValues
+              items={summary.rows.map((row) => [row.label, row.value] as const)}
+            />
+          </div>
+        </details>
       )}
       {policy.outcome === "selected" && !policy.readable ? (
         <p className="st-itemd">
@@ -309,12 +347,21 @@ function PolicyItem({
           permission.
         </p>
       ) : null}
+      {policy.typeCode === "scheduling" &&
+      policy.scope === "jurisdiction" &&
+      policy.outcome === "selected" &&
+      !policy.inherited ? (
+        <p className="st-itemd">
+          This jurisdiction overrides the platform default. End this version in
+          Policies to inherit the platform default again.
+        </p>
+      ) : null}
       {management.capabilities.policies ? (
         <p className="st-itemd">
           <AppLink className="st-link" href={href}>
             {policy.versionId === null
-              ? "Open in Approvals"
-              : "Open this version in Approvals"}
+              ? "Open in Policies"
+              : "Open this version in Policies"}
           </AppLink>
         </p>
       ) : null}
@@ -412,17 +459,54 @@ function ReferenceSummary({
   );
 }
 
+// What is left before this jurisdiction can launch, in one short list with the place to do each thing.
+function NextSteps({
+  steps,
+}: {
+  readonly steps: readonly {
+    readonly text: string;
+    readonly href: string;
+    readonly link: string;
+  }[];
+}) {
+  if (steps.length === 0) {
+    return (
+      <Alert tone="success" title="Nothing left to set up" role="status">
+        Every core policy is decided, every required launch gate has passed and
+        an attorney is approved. Launching still needs a launch authorization.
+      </Alert>
+    );
+  }
+  return (
+    <Alert tone="information" title="What is left to do here" role="status">
+      <ul className="st-nextsteps">
+        {steps.map((step) => (
+          <li key={step.text}>
+            {step.text}{" "}
+            <AppLink className="st-link" href={step.href}>
+              {step.link}
+            </AppLink>
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
 export function JurisdictionManagementPage({
   management,
   references,
   facts,
   launch,
+  identity,
 }: {
   readonly management: JurisdictionManagement;
   readonly references: readonly CatalogReference[] | null;
   // Null when the caller's capability does not open that part.
   readonly facts: Facts | null;
   readonly launch: Launch | null;
+  // The identity check's setting; null when it could not be read.
+  readonly identity: IdentityConfig | null;
 }) {
   const j = management.jurisdiction;
   const overview = management.overview;
@@ -471,6 +555,7 @@ export function JurisdictionManagementPage({
         }}
         reference={j.code}
         back={{ href: "/staff/jurisdictions", label: "All jurisdictions" }}
+        headingLevel={2}
       >
         {/* DEV-001 release 6 staging fixes: a recorded lifecycle, service
             area, launch gate, evaluation or authorization change says so
@@ -518,6 +603,49 @@ export function JurisdictionManagementPage({
             />
           </Metrics>
         )}
+        {overview === null ? null : (
+          <NextSteps
+            steps={[
+              ...core
+                .filter(({ policy }) => policy?.outcome !== "selected")
+                .map(({ type, policy }) => ({
+                  text: `Decide ${POLICY_TYPE_WORDS[type].toLowerCase()}: no approved version applies yet.`,
+                  href:
+                    policy?.scope === "platform"
+                      ? `/staff/policies?type=${type}&scope=${GLOBAL_SCOPE}`
+                      : `/staff/policies?type=${type}&scope=${j.id}`,
+                  link: "Open in Policies",
+                })),
+              ...(overview.requiredGates === 0
+                ? [
+                    {
+                      text: "No launch gate is defined yet. Ready needs at least one required gate, passed.",
+                      href: `/staff/launch/${j.id}`,
+                      link: "Launch gates",
+                    },
+                  ]
+                : []),
+              ...(overview.requiredGates > overview.passedGates
+                ? [
+                    {
+                      text: `${overview.requiredGates - overview.passedGates} required launch ${overview.requiredGates - overview.passedGates === 1 ? "gate has" : "gates have"} not passed.`,
+                      href: `/staff/launch/${j.id}`,
+                      link: "Launch gates",
+                    },
+                  ]
+                : []),
+              ...(overview.approvedAttorneys === 0
+                ? [
+                    {
+                      text: "No attorney is approved here yet, so nothing can be offered.",
+                      href: "/staff/verification",
+                      link: "Verification",
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
         {testPolicies.length === 0 ? null : (
           <Alert tone="warning" title={DEVELOPMENT_TEST_POLICIES} role="status">
             {`${testPolicies.length === 1 ? "One policy here is" : `${testPolicies.length} policies here are`} answered by a development test version: a test value for this development or staging database, not a regulatory requirement. It never applies in production, and launching here for real needs approved versions.`}
@@ -546,6 +674,14 @@ export function JurisdictionManagementPage({
                         .map((mode) => `${mode.name} (${mode.approvalStatus})`)
                         .join(", ")
                   : "Shown to holders of the policy configuration permission",
+              ],
+              [
+                "Consultations",
+                management.timingReady === null
+                  ? "Not shown"
+                  : management.timingReady
+                    ? "Offered: the timing configuration is complete"
+                    : "Not offered: the timing configuration is incomplete. Add or complete a Scheduling version here, or a platform default.",
               ],
             ]}
           />
@@ -771,8 +907,12 @@ export function JurisdictionManagementPage({
           <KeyValues
             items={[
               [
-                "Identity verification of attorneys",
-                "Off (not required). It is not switched on anywhere by default.",
+                "Identity check on applications",
+                identity === null
+                  ? "Not shown"
+                  : identity.required
+                    ? `On: ${identity.idTypes.map((t) => t.label).join(", ")}${identity.dateOfBirthRequired ? ", with date of birth" : ""}`
+                    : "Off. Nothing is asked until you set it up below.",
               ],
               [
                 "Licence verification",
@@ -786,6 +926,19 @@ export function JurisdictionManagementPage({
               ],
             ]}
           />
+          {identity === null || facts === null ? null : (
+            <details className="st-tech st-act-details">
+              <summary>Set up the identity check</summary>
+              <div className="st-tech-body">
+                <IdentitySettingForm
+                  jurisdiction={j.id}
+                  required={identity.required}
+                  dateOfBirthRequired={identity.dateOfBirthRequired}
+                  types={identityTypesText(identity)}
+                />
+              </div>
+            </details>
+          )}
           <div className="st-links">
             <AppLink
               className="btn btn-quiet btn-sm"

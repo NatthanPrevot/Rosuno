@@ -1900,9 +1900,7 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
   assert.ok(
     payment
       .replace(/\s+/g, " ")
-      .includes(
-        "const disputes = await resolveFinanceDisputeTimeline( FINANCE_SOURCES, paymentId, );",
-      ),
+      .includes("resolveFinanceDisputeTimeline(FINANCE_SOURCES, paymentId)"),
   );
   assert.equal(payment.match(/resolveFinanceDisputeTimeline\(/g).length, 1);
   // DEV-001 pass 3 (REC-4): and the payment's Consultation link, through the
@@ -1912,13 +1910,13 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
     payment
       .replace(/\s+/g, " ")
       .includes(
-        "const consultationId = await resolveFinancePaymentConsultation( FINANCE_SOURCES, paymentId, );",
+        "resolveFinancePaymentConsultation(FINANCE_SOURCES, paymentId)",
       ),
   );
   assert.ok(
     payment.indexOf(
       'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
-    ) < payment.indexOf("await resolveFinancePaymentConsultation("),
+    ) < payment.indexOf("resolveFinancePaymentConsultation("),
   );
   // DEV-001 pass 8 re-pin (hosted E2E D12): and the payment's parties,
   // through the same use case module and production sources, for exactly the
@@ -1930,14 +1928,12 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
   assert.ok(
     payment
       .replace(/\s+/g, " ")
-      .includes(
-        "await resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])",
-      ),
+      .includes("resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])"),
   );
   assert.ok(
     payment.indexOf(
       'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
-    ) < payment.indexOf("await resolveFinancePaymentParties("),
+    ) < payment.indexOf("resolveFinancePaymentParties("),
   );
   assert.equal(payment.match(/resolveFinancePaymentParties\(/g).length, 1);
   // DEV-001 release 6 pass 18d re-pin: and the payment's refund requests,
@@ -1948,15 +1944,13 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
   assert.ok(
     payment
       .replace(/\s+/g, " ")
-      .includes(
-        "const refundRequests = await resolvePaymentRefundRequests( FINANCE_SOURCES, paymentId, );",
-      ),
+      .includes("resolvePaymentRefundRequests(FINANCE_SOURCES, paymentId)"),
   );
   assert.equal(payment.match(/resolvePaymentRefundRequests\(/g).length, 1);
   assert.ok(
     payment.indexOf(
       'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
-    ) < payment.indexOf("await resolvePaymentRefundRequests("),
+    ) < payment.indexOf("resolvePaymentRefundRequests("),
   );
   const list = codeOf(read("app/staff/finance/page.tsx")).replace(/\s+/g, " ");
   assert.ok(
@@ -1971,11 +1965,11 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
   assert.ok(
     payment.indexOf(
       'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
-    ) < payment.indexOf("await resolveFinanceDisputeTimeline("),
+    ) < payment.indexOf("resolveFinanceDisputeTimeline("),
   );
   assert.ok(
     payment.indexOf("notFound();") <
-      payment.indexOf("await resolveFinanceDisputeTimeline("),
+      payment.indexOf("resolveFinanceDisputeTimeline("),
   );
   // The client never sees an infrastructure module or a provider key.
   for (const file of filesIn("app/").filter(

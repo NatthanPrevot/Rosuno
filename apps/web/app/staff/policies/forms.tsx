@@ -91,6 +91,9 @@ type CreateProps =
       // MVP-001 S11 D2: the Regulatory Modes of the offered jurisdictions.
       readonly regulatoryModes: readonly Option[];
       readonly areas: readonly PolicyCatalogArea[] | null;
+      // The type and scope to start from (a link that says what to add).
+      readonly initialType?: string;
+      readonly initialScope?: string;
     }
   | {
       readonly mode: "successor";
@@ -106,8 +109,12 @@ export function CreatePolicyForm(props: CreateProps) {
   const [state, formAction, pending] = useConfigurationAction(
     createPolicyVersionAction,
   );
-  const [type, setType] = useState("");
-  const [scope, setScope] = useState("");
+  const [type, setType] = useState(
+    props.mode === "new" ? (props.initialType ?? "") : "",
+  );
+  const [scope, setScope] = useState(
+    props.mode === "new" ? (props.initialScope ?? "") : "",
+  );
   const [development, setDevelopment] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const prefix =

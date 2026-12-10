@@ -22,12 +22,15 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveFinanceSummary } from "../../../../src/application/operations-workspace.ts";
+import { moneyText } from "../../../../src/presentation/request-labels.ts";
 import { OPERATIONS_WORKSPACE_SOURCES } from "../../../../src/infrastructure/staff/operations-adapter.ts";
 import {
   Alert,
   AppForm,
+  AppLink,
   Button,
   Cluster,
+  Disclosure,
   SelectField,
   Stack,
   TextField,
@@ -60,7 +63,16 @@ export default async function FinanceSummaryPage({
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("staff", "/staff/finance/summary", null, searchParams);
-  const search = await searchParams;
+  const given = await searchParams;
+  // With no period chosen the report opens on the last 30 days, so it shows
+  // something useful at once; the presets and the form change it.
+  const day = (offset: number) =>
+    new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+  const chosen =
+    typeof given.from === "string" || typeof given.until === "string";
+  const search: Query = chosen
+    ? given
+    : { ...given, from: day(29), until: day(0) };
   const view = await resolveFinanceSummary(
     OPERATIONS_WORKSPACE_SOURCES,
     search,
@@ -75,11 +87,42 @@ export default async function FinanceSummaryPage({
   const { values, summary } = view;
   return (
     <StaffFrame
-      title="Finance"
+      title="Payments"
       subtitle="Reports: ledger totals, payment states, refunds and disputes for a chosen period."
       lead={<p>{FINANCE_SUMMARY_INTRO}</p>}
     >
-      <Panel id="finance-summary-period" title="Period">
+      <nav className="st-presets" aria-label="Period">
+        {(
+          [
+            ["Last 7 days", 6],
+            ["Last 30 days", 29],
+            ["Last 90 days", 89],
+          ] as const
+        ).map(([label, back]) => {
+          const query = new URLSearchParams({ from: day(back), until: day(0) });
+          if (values.jurisdiction !== "") {
+            query.set("jurisdiction", values.jurisdiction);
+          }
+          const href = `/staff/finance/summary?${query.toString()}`;
+          return (
+            <AppLink
+              key={label}
+              href={href}
+              className={`st-preset${values.from === day(back) && values.until === day(0) ? " on" : ""}`}
+            >
+              {label}
+            </AppLink>
+          );
+        })}
+        <span className="st-presets-now">
+          {`${values.from} to ${values.until} (UTC) · ${
+            values.jurisdiction === ""
+              ? "every jurisdiction"
+              : (view.names.get(values.jurisdiction) ?? "one jurisdiction")
+          }`}
+        </span>
+      </nav>
+      <Disclosure summary="Choose another period or a jurisdiction">
         <AppForm action="/staff/finance/summary">
           <Stack gap="tight">
             <Cluster>
@@ -120,7 +163,7 @@ export default async function FinanceSummaryPage({
             </Cluster>
           </Stack>
         </AppForm>
-      </Panel>
+      </Disclosure>
       {view.period === "invalid" ? (
         <Alert tone="warning" title="Check the period" role="status">
           {FINANCE_PERIOD_INVALID}
@@ -141,7 +184,7 @@ export default async function FinanceSummaryPage({
                   <th scope="col">Direction</th>
                   <th scope="col">Currency</th>
                   <th scope="col" className="r">
-                    Total (minor units)
+                    Total
                   </th>
                 </tr>
               </thead>
@@ -160,7 +203,9 @@ export default async function FinanceSummaryPage({
                         {entry.direction === "debit" ? "Debit" : "Credit"}
                       </td>
                       <td>{entry.currency}</td>
-                      <td className="r num">{entry.amountMinor}</td>
+                      <td className="r num">
+                        {moneyText(entry.amountMinor, entry.currency)}
+                      </td>
                     </tr>
                   ))
                 )}

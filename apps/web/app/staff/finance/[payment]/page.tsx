@@ -104,6 +104,15 @@ const DISPUTE_EVENT_LABELS: Readonly<Record<DisputeEventType, string>> = {
   dispute_closed: "Dispute closed",
 };
 
+function decimalText(minor: number, currency: string): string {
+  const digits =
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    }).resolvedOptions().maximumFractionDigits ?? 2;
+  return (minor / 10 ** digits).toFixed(digits);
+}
+
 export default async function FinancePaymentPage({
   params,
 }: {
@@ -120,29 +129,20 @@ export default async function FinancePaymentPage({
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/finance/[payment]", "Finance", params);
   }
-  const disputes = await resolveFinanceDisputeTimeline(
-    FINANCE_SOURCES,
-    paymentId,
-  );
-  // DEV-001 pass 3 (REC-4): the Consultation of this payment's Request, for
-  // its record link (shown without it when there is none or it cannot be
-  // read).
-  const consultationId = await resolveFinancePaymentConsultation(
-    FINANCE_SOURCES,
-    paymentId,
-  );
-  // DEV-001 pass 8 (hosted E2E D12): the payment's attorney.
-  const parties =
-    (await resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])).get(
-      paymentId,
-    ) ?? null;
+  // These four reads are independent of one another (each keeps its own
+  // refusal), so they run together rather than one after the other.
+  const [disputes, consultationId, partiesByPayment, refundRequests] =
+    await Promise.all([
+      resolveFinanceDisputeTimeline(FINANCE_SOURCES, paymentId),
+      // The Consultation of this payment's Request, for its record link.
+      resolveFinancePaymentConsultation(FINANCE_SOURCES, paymentId),
+      // The payment's attorney.
+      resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId]),
+      // Each refund request and its recorded outcome (null when unreadable).
+      resolvePaymentRefundRequests(FINANCE_SOURCES, paymentId),
+    ]);
+  const parties = partiesByPayment.get(paymentId) ?? null;
   const { payment, ledger, receipts, refundable } = view;
-  // DEV-001 release 6 (pass 18d): each refund request and its recorded
-  // outcome (null when they could not be read).
-  const refundRequests = await resolvePaymentRefundRequests(
-    FINANCE_SOURCES,
-    paymentId,
-  );
   // DEV-001 pass 16c: the request in words (its identifier under Technical
   // details).
   const requestText = `${payment.requestPath === "instant" ? "Talk Now" : "Scheduled"} request · ${
@@ -158,6 +158,14 @@ export default async function FinancePaymentPage({
     REFUND_COMPONENTS.map((component) => [
       component,
       moneyText(refundable[component], payment.currency),
+    ]),
+  ) as Record<RefundComponent, string>;
+  // The remaining amounts as plain decimals, for the refund form's
+  // "Refund everything that remains".
+  const full = Object.fromEntries(
+    REFUND_COMPONENTS.map((component) => [
+      component,
+      decimalText(refundable[component], payment.currency),
     ]),
   ) as Record<RefundComponent, string>;
   return (
@@ -184,171 +192,159 @@ export default async function FinancePaymentPage({
         label="Client total"
         value={moneyText(payment.totalMinor, payment.currency)}
       />
-      {/* DEV-001 release 6 (pass 18d): the money in plain words first. */}
-      <Block title="Money summary">
+      <div className="st-payhero">
         {moneySummaryOf(payment).map((line) => (
           <p key={line} className="st-note">
             {line}
           </p>
         ))}
-      </Block>
-      <Block title="Refunds">
-        {refundRequests === null ? (
-          <p className="st-emd">
-            The refund requests could not be shown right now.
-          </p>
-        ) : refundRequests.length === 0 ? (
-          <p className="st-emd">
-            No refund has been requested for this payment.
-          </p>
-        ) : (
-          refundRequests.map((request) => (
-            <section
-              key={request.id}
-              className="st-refund"
-              aria-label={`Refund of ${moneyText(request.amountMinor, request.currency)}`}
+        <p className="st-note">
+          {parties === null || parties.requestId !== payment.requestId
+            ? null
+            : `${parties.attorneyName ?? NO_NAME_RECORDED} · `}
+          {consultationId === null ? (
+            requestText
+          ) : (
+            <AppLink
+              className="link"
+              href={staffConsultationPathFor(consultationId)}
             >
-              <div className="st-ptop">
-                <b>{moneyText(request.amountMinor, request.currency)}</b>
-                <span className="grow"></span>
-                <Pill tone={REFUND_OUTCOME_TONES[request.outcome]}>
-                  {REFUND_OUTCOME_LABELS[request.outcome]}
-                </Pill>
+              {requestText} — open the consultation
+            </AppLink>
+          )}
+        </p>
+      </div>
+      {/* DEV-001: what staff can do with this payment comes first, each as
+          one button that opens only its own small form. */}
+      {refundableNow ||
+      payment.providerReference !== null ||
+      payment.state === "authorized" ||
+      payment.state === "pending_authorization" ? (
+        <div className="st-payacts" aria-label="Actions">
+          {refundableNow ? (
+            <details
+              className="st-tech st-act-details st-act-primary"
+              id="refund"
+            >
+              <summary>Refund</summary>
+              <div className="st-tech-body">
+                <p className="st-emd">{REFUND_NOTE}</p>
+                <RefundForm
+                  payment={payment.id}
+                  remaining={remaining}
+                  full={full}
+                />
               </div>
-              <Steps
-                label="Refund progress"
-                steps={refundStepsOf(request.outcome)}
-              />
-              <KeyValues
-                items={[
-                  [
-                    "Requested",
-                    <LocalTime key="at" at={request.requestedAt} />,
-                  ],
-                  ...(request.decidedAt === null
-                    ? []
-                    : ([
-                        [
-                          request.outcome === "refused"
-                            ? "Refused"
-                            : "Confirmed",
-                          <LocalTime key="decided" at={request.decidedAt} />,
-                        ],
-                      ] as const)),
-                  ["Reason given", request.reason ?? "No reason recorded"],
-                  [
-                    "Attorney's share",
-                    moneyText(
-                      request.components.attorney_share,
-                      request.currency,
-                    ),
-                  ],
-                  [
-                    "Platform fee",
-                    moneyText(
-                      request.components.platform_fee,
-                      request.currency,
-                    ),
-                  ],
-                  [
-                    "Client fee",
-                    moneyText(request.components.client_fee, request.currency),
-                  ],
-                  [
-                    "Other required fee",
-                    moneyText(
-                      request.components.other_required_fee,
-                      request.currency,
-                    ),
-                  ],
-                ]}
-              />
-            </section>
-          ))
-        )}
-      </Block>
-      <Block title="Recorded state">
-        <KeyValues
-          items={[
-            ["State", STAFF_PAYMENT_STATE_LABELS[payment.state]],
-            [
-              "Request",
-              consultationId === null ? (
-                requestText
-              ) : (
-                <AppLink
-                  key="request"
-                  className="link"
-                  href={staffConsultationPathFor(consultationId)}
-                >
-                  {requestText}
-                </AppLink>
-              ),
-            ],
-            ...(parties === null || parties.requestId !== payment.requestId
-              ? []
-              : ([
-                  ["Attorney", parties.attorneyName ?? NO_NAME_RECORDED],
-                ] as const)),
-            ...(consultationId === null
-              ? []
-              : ([
-                  [
-                    "Consultation",
-                    <AppLink
-                      key="consultation"
-                      className="link"
-                      href={staffConsultationPathFor(consultationId)}
-                    >
-                      Open the consultation record
-                    </AppLink>,
-                  ],
-                ] as const)),
-            [
-              "Authorized",
-              payment.authorizedMinor === null ? (
-                "None"
-              ) : (
-                <>
-                  {moneyText(payment.authorizedMinor, payment.currency)}
-                  {payment.authorizedAt === null ? null : (
-                    <>
-                      {" on "}
-                      <LocalTime at={payment.authorizedAt} />
-                    </>
-                  )}
-                </>
-              ),
-            ],
-            [
-              "Captured",
-              payment.capturedMinor === null ? (
-                "None"
-              ) : (
-                <>
-                  {moneyText(payment.capturedMinor, payment.currency)}
-                  {payment.capturedAt === null ? null : (
-                    <>
-                      {" on "}
-                      <LocalTime at={payment.capturedAt} />
-                    </>
-                  )}
-                </>
-              ),
-            ],
-            ["Refunded", moneyText(payment.refundedMinor, payment.currency)],
-            ...(payment.failedAt === null
-              ? []
-              : ([["Failed", <LocalTime at={payment.failedAt} />]] as const)),
-            [
-              "Provider",
-              `${payment.providerCode}${payment.providerReference === null ? "" : `: ${payment.providerReference}`}`,
-            ],
-            ["Created", <LocalTime at={payment.createdAt} />],
-          ]}
-        />
-      </Block>
-      <Block title="Fee Calculation components">
+            </details>
+          ) : null}
+          {payment.state === "authorized" ||
+          payment.state === "pending_authorization" ? (
+            <details className="st-tech st-act-details" id="release">
+              <summary>Release the authorization</summary>
+              <div className="st-tech-body">
+                <p className="st-emd">
+                  Releases an authorization that was never captured, once its
+                  consultation has a terminal outcome and nothing is open; the
+                  release itself runs as a background job.
+                </p>
+                <ReleaseForm payment={payment.id} />
+              </div>
+            </details>
+          ) : null}
+          {payment.providerReference === null ? null : (
+            <details className="st-tech st-act-details">
+              <summary>Check with the payment provider</summary>
+              <div className="st-tech-body">
+                <p className="st-emd">
+                  Asks the provider for this payment&apos;s current state and
+                  records any difference.
+                </p>
+                <ReconcileForm
+                  payment={payment.id}
+                  label="Reconcile this payment"
+                />
+              </div>
+            </details>
+          )}
+        </div>
+      ) : null}
+      {refundRequests !== null && refundRequests.length === 0 ? null : (
+        <Block title="Refunds">
+          {refundRequests === null ? (
+            <p className="st-emd">
+              The refund requests could not be shown right now.
+            </p>
+          ) : (
+            refundRequests.map((request) => (
+              <section
+                key={request.id}
+                className="st-refund"
+                aria-label={`Refund of ${moneyText(request.amountMinor, request.currency)}`}
+              >
+                <div className="st-ptop">
+                  <b>{moneyText(request.amountMinor, request.currency)}</b>
+                  <span className="grow"></span>
+                  <Pill tone={REFUND_OUTCOME_TONES[request.outcome]}>
+                    {REFUND_OUTCOME_LABELS[request.outcome]}
+                  </Pill>
+                </div>
+                <Steps
+                  label="Refund progress"
+                  steps={refundStepsOf(request.outcome)}
+                />
+                <KeyValues
+                  items={[
+                    [
+                      "Requested",
+                      <LocalTime key="at" at={request.requestedAt} />,
+                    ],
+                    ...(request.decidedAt === null
+                      ? []
+                      : ([
+                          [
+                            request.outcome === "refused"
+                              ? "Refused"
+                              : "Confirmed",
+                            <LocalTime key="decided" at={request.decidedAt} />,
+                          ],
+                        ] as const)),
+                    ["Reason given", request.reason ?? "No reason recorded"],
+                    [
+                      "Attorney's share",
+                      moneyText(
+                        request.components.attorney_share,
+                        request.currency,
+                      ),
+                    ],
+                    [
+                      "Platform fee",
+                      moneyText(
+                        request.components.platform_fee,
+                        request.currency,
+                      ),
+                    ],
+                    [
+                      "Client fee",
+                      moneyText(
+                        request.components.client_fee,
+                        request.currency,
+                      ),
+                    ],
+                    [
+                      "Other required fee",
+                      moneyText(
+                        request.components.other_required_fee,
+                        request.currency,
+                      ),
+                    ],
+                  ]}
+                />
+              </section>
+            ))
+          )}
+        </Block>
+      )}
+      <Block title="Where the money goes">
         <KeyValues
           items={[
             [
@@ -368,33 +364,119 @@ export default async function FinancePaymentPage({
           ]}
         />
       </Block>
-      {/* DEV-001 pass 16c: the identifiers the payment was made under,
-          under Technical details (they are identifiers, not words). */}
-      <Block title="Provenance">
-        <p className="st-emd">
-          The jurisdiction, regulatory mode and policy versions this payment was
-          made under are kept with it.
-        </p>
-        <TechnicalDetails
-          items={[
-            ["Request", payment.requestId],
-            ["Jurisdiction", payment.jurisdictionId],
-            ["Regulatory Mode", payment.regulatoryModeId],
-            ...POLICY_TYPES.map(
-              (type) =>
-                [
-                  `${type.replaceAll("_", " ")} policy version`,
-                  payment.policies[type],
-                ] as const,
-            ),
-          ]}
-        />
-      </Block>
-      {/* DEV-001 release 6 (pass 18d): the ledger and the provider events,
-          collapsed below the plain summary. */}
       <details className="st-tech">
-        <summary>Ledger and provider events</summary>
+        <summary>Payment record, ledger and provider events</summary>
         <div className="st-tech-body">
+          <Block title="Recorded state">
+            <KeyValues
+              items={[
+                ["State", STAFF_PAYMENT_STATE_LABELS[payment.state]],
+                [
+                  "Request",
+                  consultationId === null ? (
+                    requestText
+                  ) : (
+                    <AppLink
+                      key="request"
+                      className="link"
+                      href={staffConsultationPathFor(consultationId)}
+                    >
+                      {requestText}
+                    </AppLink>
+                  ),
+                ],
+                ...(parties === null || parties.requestId !== payment.requestId
+                  ? []
+                  : ([
+                      ["Attorney", parties.attorneyName ?? NO_NAME_RECORDED],
+                    ] as const)),
+                ...(consultationId === null
+                  ? []
+                  : ([
+                      [
+                        "Consultation",
+                        <AppLink
+                          key="consultation"
+                          className="link"
+                          href={staffConsultationPathFor(consultationId)}
+                        >
+                          Open the consultation record
+                        </AppLink>,
+                      ],
+                    ] as const)),
+                [
+                  "Authorized",
+                  payment.authorizedMinor === null ? (
+                    "None"
+                  ) : (
+                    <>
+                      {moneyText(payment.authorizedMinor, payment.currency)}
+                      {payment.authorizedAt === null ? null : (
+                        <>
+                          {" on "}
+                          <LocalTime at={payment.authorizedAt} />
+                        </>
+                      )}
+                    </>
+                  ),
+                ],
+                [
+                  "Captured",
+                  payment.capturedMinor === null ? (
+                    "None"
+                  ) : (
+                    <>
+                      {moneyText(payment.capturedMinor, payment.currency)}
+                      {payment.capturedAt === null ? null : (
+                        <>
+                          {" on "}
+                          <LocalTime at={payment.capturedAt} />
+                        </>
+                      )}
+                    </>
+                  ),
+                ],
+                [
+                  "Refunded",
+                  moneyText(payment.refundedMinor, payment.currency),
+                ],
+                ...(payment.failedAt === null
+                  ? []
+                  : ([
+                      ["Failed", <LocalTime at={payment.failedAt} />],
+                    ] as const)),
+                [
+                  "Provider",
+                  `${payment.providerCode}${payment.providerReference === null ? "" : `: ${payment.providerReference}`}`,
+                ],
+                ["Created", <LocalTime at={payment.createdAt} />],
+              ]}
+            />
+          </Block>
+          {/* DEV-001 pass 16c: the identifiers the payment was made under,
+          under Technical details (they are identifiers, not words). */}
+          <Block title="Provenance">
+            <p className="st-emd">
+              The jurisdiction, regulatory mode and policy versions this payment
+              was made under are kept with it.
+            </p>
+            <TechnicalDetails
+              items={[
+                ["Request", payment.requestId],
+                ["Jurisdiction", payment.jurisdictionId],
+                ["Regulatory Mode", payment.regulatoryModeId],
+                ...POLICY_TYPES.map(
+                  (type) =>
+                    [
+                      `${type.replaceAll("_", " ")} policy version`,
+                      payment.policies[type],
+                    ] as const,
+                ),
+              ]}
+            />
+          </Block>
+          {/* DEV-001 release 6 (pass 18d): the ledger and the provider events,
+          collapsed below the plain summary. */}
           <Block title="Ledger">
             {ledger.length === 0 ? (
               <p className="st-emd">
@@ -439,63 +521,43 @@ export default async function FinancePaymentPage({
           </Block>
         </div>
       </details>
-      <Block title="Dispute timeline">
-        {disputes.status !== "ready" ? (
-          <p className="st-emd">
-            The dispute events could not be shown right now.
-          </p>
-        ) : (
-          <Timeline
-            items={disputes.events.map((event) => ({
-              key: event.id,
-              at: <LocalTime at={event.detectedAt} />,
-              text: (
-                <>
-                  {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${severityLabelOf(event.severity).toLowerCase()} · `}
-                  {event.status === "resolved" ? (
-                    <>
-                      {"resolved "}
-                      {event.resolvedAt === null ? null : (
-                        <LocalTime at={event.resolvedAt} />
-                      )}
-                    </>
-                  ) : (
-                    "open"
-                  )}
-                  <span className="st-tle">{event.evidence}</span>
-                  {event.resolutionNotes === null ? null : (
-                    <span className="st-tle">{event.resolutionNotes}</span>
-                  )}
-                </>
-              ),
-            }))}
-            none="No dispute is recorded for this payment."
-          />
-        )}
-        <NotAvailableYet reason="what the client and the attorney see of a dispute, and how its outcome is recorded, wait for a decision. A dispute changes nothing here by itself." />
-      </Block>
-      {payment.providerReference === null ? null : (
-        <Block title="Reconciliation">
-          <ReconcileForm payment={payment.id} label="Reconcile this payment" />
+      {disputes.status === "ready" && disputes.events.length === 0 ? null : (
+        <Block title="Dispute timeline">
+          {disputes.status !== "ready" ? (
+            <p className="st-emd">
+              The dispute events could not be shown right now.
+            </p>
+          ) : (
+            <Timeline
+              items={disputes.events.map((event) => ({
+                key: event.id,
+                at: <LocalTime at={event.detectedAt} />,
+                text: (
+                  <>
+                    {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${severityLabelOf(event.severity).toLowerCase()} · `}
+                    {event.status === "resolved" ? (
+                      <>
+                        {"resolved "}
+                        {event.resolvedAt === null ? null : (
+                          <LocalTime at={event.resolvedAt} />
+                        )}
+                      </>
+                    ) : (
+                      "open"
+                    )}
+                    <span className="st-tle">{event.evidence}</span>
+                    {event.resolutionNotes === null ? null : (
+                      <span className="st-tle">{event.resolutionNotes}</span>
+                    )}
+                  </>
+                ),
+              }))}
+              none="No dispute is recorded for this payment."
+            />
+          )}
+          <NotAvailableYet reason="what the client and the attorney see of a dispute, and how its outcome is recorded, wait for a decision. A dispute changes nothing here by itself." />
         </Block>
       )}
-      {payment.state === "authorized" ||
-      payment.state === "pending_authorization" ? (
-        <Block title="Release the authorization" id="release">
-          <p className="st-emd">
-            Releases an authorization that was never captured, once its
-            consultation has a terminal outcome and nothing is open; the release
-            itself runs as a background job.
-          </p>
-          <ReleaseForm payment={payment.id} />
-        </Block>
-      ) : null}
-      {refundableNow ? (
-        <Block title="Refund" id="refund">
-          <p className="st-emd">{REFUND_NOTE}</p>
-          <RefundForm payment={payment.id} remaining={remaining} />
-        </Block>
-      ) : null}
     </RecordPanel>
   );
 }

@@ -47,7 +47,7 @@ const flat = (text) => text.replace(/\s+/g, " ");
 // policy type, scope, and whether the development regulatory mode is used.
 const RUNBOOK = [
   ["eligibility", "eligibility", "jurisdiction", false],
-  ["scheduling", "scheduling", "jurisdiction", false],
+  ["scheduling", "scheduling", "global", false],
   ["bookability", "bookability", "global", false],
   ["referral", "referral", "jurisdiction", false],
   ["fee", "fee", "jurisdiction", false],

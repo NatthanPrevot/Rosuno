@@ -57,7 +57,7 @@ export function AccountStrip({
         <p className="rz-acct__who">
           <span className="rz-acct__role">{view.role}</span>
           <span className="rz-acct__as">
-            Signed in as{" "}
+            <span className="rz-acct__lead">Signed in as </span>
             <b className="rz-acct__name">{view.displayName ?? view.email}</b>
             {view.displayName === null ? null : (
               <span className="rz-acct__email">{view.email}</span>

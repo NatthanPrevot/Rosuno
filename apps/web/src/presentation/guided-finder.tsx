@@ -239,14 +239,14 @@ export function GuidedFinder({
                 ))}
               </span>
             </div>
-            <h2
+            <h1
               className="h3 rz-gm-title"
               id="gm-title"
               tabIndex={-1}
               ref={title}
             >
               {TITLES[step - 1]}
-            </h2>
+            </h1>
             <p className="sm muted l-mt4">{SUBTITLES[step - 1]}</p>
             <button
               type="button"

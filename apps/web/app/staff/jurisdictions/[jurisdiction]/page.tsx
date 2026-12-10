@@ -32,6 +32,8 @@
 // jurisdiction nothing refers to, its deletion (otherwise retire it through
 // its status). Nothing on the page activates anything.
 
+import { resolveIdentityConfig } from "../../../../src/application/staff-identity.ts";
+import { STAFF_IDENTITY_SOURCES } from "../../../../src/infrastructure/staff/staff-identity-adapter.ts";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
@@ -78,14 +80,15 @@ export default async function JurisdictionPage({
   }
   // The existing lifecycle and launch parts, where the caller's capability
   // opens them (each is refused on its own otherwise).
-  const facts = await resolveJurisdiction(
-    STAFF_CONFIGURATION_SOURCES,
-    jurisdiction,
-  );
-  const launch = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
+  // Independent reads, started together.
+  const [facts, launch, identity] = await Promise.all([
+    resolveJurisdiction(STAFF_CONFIGURATION_SOURCES, jurisdiction),
+    resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction),
+    resolveIdentityConfig(STAFF_IDENTITY_SOURCES, jurisdiction),
+  ]);
   return (
     <StaffFrame
-      title="Marketplace"
+      title="Jurisdictions"
       subtitle="Practice areas and jurisdictions."
       local
     >
@@ -94,6 +97,7 @@ export default async function JurisdictionPage({
         references={view.references}
         facts={facts.status === "ready" ? facts : null}
         launch={launch.status === "ready" ? launch : null}
+        identity={identity.status === "ready" ? identity.config : null}
       />
     </StaffFrame>
   );

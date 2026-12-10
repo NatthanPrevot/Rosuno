@@ -656,7 +656,10 @@ function readInstant(rows: readonly unknown[]): InstantView | null | undefined {
     (others as number) < 0 ||
     (on ? !isTimestamp(expiresAt) : expiresAt !== null) ||
     (sessionActive ? !isTimestamp(sessionExpires) : sessionExpires !== null) ||
-    (on && !sessionActive)
+    // Talk Now may be on through another of the attorney's signed-in
+    // sessions (another device) before this one has connected; with no other
+    // session on, "on" without a live session does not add up.
+    (on && !sessionActive && (others as number) === 0)
   ) {
     return undefined;
   }

@@ -246,7 +246,7 @@ test("TNA-7. the server check line says when Rosuno cannot reach this browser an
   // the server's derived state (why Talk Now is paused, else its label).
   assert.match(
     describe,
-    /const lease = `On until \$\{zonedText\(\s*state\.instant\.expiresAt \?\? "",\s*"time",\s*timeZone,\s*\)\} · renews while a signed-in Rosuno workspace stays connected\.`;/,
+    /const lease = `On until \$\{zonedText\(\s*state\.instant\.expiresAt \?\? "",\s*"time",\s*timeZone,\s*\)\} · stays on while you’re signed in\.`;/,
   );
   assert.match(
     describe,

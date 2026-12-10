@@ -250,10 +250,10 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
         label: "Payments",
         icon: ICON.finance,
         views: [
-          { href: "/staff/finance", label: "Payments", surface: "finance" },
+          { href: "/staff/finance", label: "All payments", surface: "finance" },
           {
             href: "/staff/finance/fees",
-            label: "Payments & fees",
+            label: "Fees by jurisdiction",
             surface: "jurisdictions",
           },
           {
@@ -1085,6 +1085,7 @@ export function RecordPanel({
   pill,
   reference,
   back,
+  headingLevel = 1,
   children,
 }: {
   readonly titleId: string;
@@ -1094,6 +1095,8 @@ export function RecordPanel({
   readonly reference?: ReactNode;
   // The list the record belongs to.
   readonly back: { readonly href: string; readonly label: string };
+  // 2 when the page frame already carries the page's h1.
+  readonly headingLevel?: 1 | 2;
   readonly children: ReactNode;
 }) {
   return (
@@ -1120,9 +1123,15 @@ export function RecordPanel({
             )}
           </div>
         )}
-        <h1 className="st-dt" id={titleId}>
-          {title}
-        </h1>
+        {headingLevel === 2 ? (
+          <h2 className="st-dt" id={titleId}>
+            {title}
+          </h2>
+        ) : (
+          <h1 className="st-dt" id={titleId}>
+            {title}
+          </h1>
+        )}
         {sub === undefined ? null : <p className="st-dsub">{sub}</p>}
         {children}
       </section>

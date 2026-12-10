@@ -31,7 +31,9 @@ const trends = (days) =>
   ["trend_requests", "trend_completed"].flatMap((section) =>
     Array.from({ length: days }, (_, i) => row(section, "trend", day(i), i)),
   );
-const base = (days = 7) => [
+// The database's series runs from the day the window starts on through
+// today: the window's days plus one.
+const base = (days = 8) => [
   ...counted(),
   ...trends(days),
   row("by_jurisdiction", "current", ID, 3, "Ontario"),
@@ -42,7 +44,7 @@ test("BA-1. the rows read strictly, finance only when it is present", () => {
   const plain = readBusinessAnalytics(base(), 7);
   assert.equal(plain.sections.requests.current.total, 1);
   assert.equal(plain.sections.funnel.previous.completed, 4);
-  assert.equal(plain.requestsTrend.length, 7);
+  assert.equal(plain.requestsTrend.length, 8);
   assert.equal(plain.byJurisdiction[0].name, "Ontario");
   assert.equal(plain.finance, null);
   const rich = readBusinessAnalytics(
@@ -64,6 +66,7 @@ test("BA-2. anything unexpected makes the whole read unavailable", () => {
   assert.equal(readBusinessAnalytics(null, 7), null);
   assert.equal(readBusinessAnalytics(base().slice(1), 7), null);
   assert.equal(readBusinessAnalytics(base(30), 7), null);
+  assert.equal(readBusinessAnalytics(base(7), 7), null);
   for (const bad of [
     row("requests", "current", "total", -1),
     row("requests", "now", "total", 1),
@@ -102,4 +105,50 @@ test("BA-3. the migration is gated, definer-pinned, and callable by authenticate
     sql,
     /grant execute on function public\.staff_business_analytics\(integer, uuid, text\) to authenticated;/,
   );
+});
+
+test("BA-4. the chart is a client component: it is given data, never a function", async () => {
+  const { readFileSync } = await import("node:fs");
+  const chart = readFileSync(
+    new URL("../app/staff/analytics/trend-chart.tsx", import.meta.url),
+    "utf8",
+  );
+  const section = readFileSync(
+    new URL("../app/staff/analytics/business-section.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(chart, /^"use client";/);
+  assert.doesNotMatch(chart, /readonly \w+\?: \(.*\) =>/);
+  assert.doesNotMatch(section, /format=\{/);
+});
+
+test("BA-5. a forward migration counts a payment only where a capture matched", () => {
+  const sql = readFileSync(
+    new URL(
+      "../../../supabase/migrations/20261231020000_dev_001_business_analytics_payment_count.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    sql,
+    /create or replace function public\.staff_business_analytics/,
+  );
+  assert.match(sql, /case when x\.currency is null then 0 else 1 end/);
+  assert.match(
+    sql,
+    /revoke all on function public\.staff_business_analytics\(integer, uuid, text\)/,
+  );
+  assert.match(
+    sql,
+    /grant execute on function public\.staff_business_analytics\(integer, uuid, text\) to authenticated/,
+  );
+  const original = readFileSync(
+    new URL(
+      "../../../supabase/migrations/20261229030000_dev_001_business_analytics.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(original, /else 1 end\), 0\)::bigint/);
 });

@@ -74,6 +74,12 @@
 // verification evidence" and "Add a discipline record" are each behind a
 // disclosure, closed until opened. Nothing is removed from the record.
 
+import {
+  resolveIdentityPackage,
+  type StaffIdentityItem,
+} from "../../../src/application/staff-identity.ts";
+import { STAFF_IDENTITY_SOURCES } from "../../../src/infrastructure/staff/staff-identity-adapter.ts";
+import { IdentityReviewForm, IdentityFileButton } from "./identity-forms.tsx";
 import type { ReactNode } from "react";
 
 import {
@@ -264,6 +270,9 @@ export type ApplicationRecordData = {
   // DEV-001 release 6 (pass 18a): the attorney's own Go live state, or null
   // when it could not be read (a global verifier reads it).
   readonly listingState?: "not_live" | "live" | "paused" | null;
+  // DEV-001: the applicant's identity items in the reviewer's scope, or null
+  // when they could not be read.
+  readonly identity?: readonly StaffIdentityItem[] | null;
 };
 
 type AreaReview = Extract<
@@ -324,7 +333,17 @@ export async function applicationRecordData(
           STAFF_VERIFICATION_SOURCES,
           view.attorneyId,
         );
-  return { photo, listedNow, areaReviews, listingState };
+  const identity = await resolveIdentityPackage(
+    STAFF_IDENTITY_SOURCES,
+    view.attorneyId,
+  );
+  return {
+    photo,
+    listedNow,
+    areaReviews,
+    listingState,
+    identity: identity.status === "ready" ? identity.items : null,
+  };
 }
 
 // DEV-001 pass 16b: one practice area's request as submitted, compactly.
@@ -1051,6 +1070,51 @@ export function ApplicationRecord({
               ) : null}
             </>
           )}
+        </Block>
+      )}
+      {data.identity === undefined ||
+      data.identity === null ||
+      data.identity.length === 0 ? null : (
+        <Block title="Identity documents" id="staff-review-identity">
+          <ItemList label="Identity documents">
+            {data.identity.map((item) => (
+              <ItemRow
+                key={item.id}
+                id={`identity-${item.id}`}
+                title={`${item.jurisdictionName}: ${item.idTypeLabel}`}
+                status={
+                  item.state === "accepted"
+                    ? { tone: "success", label: "Accepted" }
+                    : item.state === "information_requested"
+                      ? { tone: "warning", label: "Correction asked" }
+                      : { tone: "neutral", label: "To review" }
+                }
+              >
+                {item.dateOfBirth === null ? null : (
+                  <p className="st-itemd">{`Date of birth ${item.dateOfBirth}`}</p>
+                )}
+                {item.staffNote === null ? null : (
+                  <p className="st-itemd">{`Your note: ${item.staffNote}`}</p>
+                )}
+                <div className="st-links">
+                  {item.documents.map((d) => (
+                    <IdentityFileButton
+                      key={d.resourceId}
+                      resource={d.resourceId}
+                      label={d.side === "front" ? "Front" : "Back"}
+                    />
+                  ))}
+                </div>
+                {item.state === "submitted" ? (
+                  <IdentityReviewForm item={item.id} />
+                ) : null}
+              </ItemRow>
+            ))}
+          </ItemList>
+          <Note>
+            Files are private. Opening one is recorded. Don&apos;t copy them
+            elsewhere.
+          </Note>
         </Block>
       )}
       <Block title="Verification records" id="staff-review-records">

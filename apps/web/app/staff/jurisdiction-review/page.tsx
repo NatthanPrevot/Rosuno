@@ -98,7 +98,7 @@ export default async function JurisdictionReviewPage({
   const current = REVIEW_GROUP_LINKS[view.group];
   return (
     <StaffFrame
-      title="Marketplace"
+      title="Jurisdictions"
       subtitle="Jurisdiction review: the jurisdictions submitted legal matters name, as suggestions."
       lead={<p>{REVIEW_NOTE}</p>}
       local

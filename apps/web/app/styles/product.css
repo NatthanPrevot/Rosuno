@@ -345,6 +345,17 @@
   height: auto !important;
 }
 @media (max-width: 700px) {
+  /* One slim row on a phone: the role and the name on the left, the menu on
+     the right. The email and the longer wording stay on larger screens. */
+  .rz-acct .rz-acct__in {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+  .rz-acct .rz-acct__lead,
+  .rz-acct .rz-acct__email,
+  .rz-acct .rz-acct__standing {
+    display: none;
+  }
   .rz-acct .rz-acct__in {
     padding: 6px 12px;
   }
@@ -1320,5 +1331,56 @@ body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
     left: -8px;
     right: auto;
     width: min(400px, calc(100vw - 24px));
+  }
+}
+
+/* Phone: a one-row header (brand, Sign in, Sign up) with the page links
+   scrolling beneath it, and headlines sized for a narrow screen. */
+@media (max-width: 700px) {
+  .rz .rz-site-header .row > a[href="/for-attorneys"] {
+    display: none;
+  }
+  .rz .rz-site-header .row > .btn {
+    min-height: 36px;
+  }
+  .rz .display {
+    font-size: clamp(38px, 11.5vw, 48px);
+    line-height: 1;
+  }
+  .rz .h2 {
+    font-size: 30px;
+  }
+  .rz .finder .lbl > span {
+    display: none;
+  }
+  /* Attorney cards on a phone: the same card as on desktop (photograph on
+     top, name, practice area, facts, lengths and actions), scaled to the
+     narrow screen: a slightly shorter photograph, tighter padding, and the
+     lengths sharing the row evenly. */
+  .rz .acard .portrait {
+    aspect-ratio: 16 / 10;
+  }
+  .rz .acard .bd {
+    padding: 14px 10px 10px;
+  }
+  .rz .acard .info {
+    margin-top: 14px;
+  }
+  .rz .acard .dur {
+    margin-top: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  }
+  /* The four step pictures repeat the words beside them; on a phone they only
+     add scrolling. */
+  .rz .panel.l-h200-dgrid-picenter-sh0-0-0-1-line-e1[aria-hidden="true"] {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  /* The Talk Now panel keeps its switch, state and settings link; the sign-out
+     reminder waits for the settings page. */
+  .w-talk .w-toff {
+    display: none;
   }
 }

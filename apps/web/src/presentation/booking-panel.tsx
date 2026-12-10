@@ -1055,7 +1055,10 @@ export function BookingPanel({
     counterpartPartText(start, zone, otherZone, name),
   );
 
-  const form = (
+  // With neither Talk Now nor an open time there is nothing to continue to: the
+  // panel says so once, in its body, and offers no action bar.
+  const nothingToBook = tab === "" && !talkNow && !schedule && !changing;
+  const form = nothingToBook ? null : (
     <div className="pm2-rf">
       {footerNote}
       <div className="row l-g14">
@@ -1257,7 +1260,7 @@ export function BookingPanel({
               <div className="well l-p16-18-r12">
                 <p className="sm l-fw600">Not taking requests right now</p>
                 <p className="xs subtle l-mt4">
-                  {`${name} has no open times and isn’t available to talk now. You can browse other attorneys.`}
+                  {`${name} has no open times and isn’t available to talk now. You can save this profile or browse other attorneys.`}
                 </p>
               </div>
             )}

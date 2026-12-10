@@ -41,15 +41,20 @@ const percent = (part: number, whole: number): string =>
   whole === 0 ? "—" : `${((part / whole) * 100).toFixed(1)}%`;
 
 // The change against the previous period of equal length.
-function change(current: number, previous: number, days: number): string {
+function change(
+  current: number,
+  previous: number,
+  days: number,
+  show: (value: number) => string = String,
+): string {
   if (previous === 0) {
     return current === 0
       ? `No activity in either period`
-      : `${current} more than the previous ${days} days (none then)`;
+      : `${show(current)} more than the previous ${days} days (none then)`;
   }
   const delta = ((current - previous) / previous) * 100;
   const sign = delta > 0 ? "+" : "";
-  return `${sign}${delta.toFixed(0)}% vs ${previous} in the previous ${days} days`;
+  return `${sign}${delta.toFixed(0)}% vs ${show(previous)} in the previous ${days} days`;
 }
 
 function money(minor: number, currency: string): string {
@@ -351,8 +356,11 @@ export function BusinessSection({
         <>
           <h2 className="st-h2">Financial performance</h2>
           <p>
-            Captured payments in {rangeLabel}, per currency. Amounts are never
-            added across currencies.
+            Gross volume is what clients paid, not Rosuno&apos;s revenue: it
+            includes the attorneys&apos; share. Platform fees are counted when a
+            payment is captured and are not final revenue until the consultation
+            is complete and any refund is settled. Amounts are never added
+            across currencies ({rangeLabel}).
           </p>
           <PanelGrid>
             {Object.entries(analytics.finance)
@@ -362,7 +370,14 @@ export function BusinessSection({
                 const capturedBefore = figures.previous.captured ?? 0;
                 const fee = figures.current.platform_fee ?? 0;
                 const refunded = figures.current.refunded ?? 0;
-                const payments = figures.current.payments ?? 0;
+                // The database's payment count reads 1 for a period with no
+                // capture at all (its sum counts the empty side of an outer
+                // join); a captured payment is always above zero, so no
+                // captured amount means no payment.
+                const payments =
+                  captured === 0 ? 0 : (figures.current.payments ?? 0);
+                const paymentsBefore =
+                  capturedBefore === 0 ? 0 : (figures.previous.payments ?? 0);
                 return (
                   <Panel
                     key={currency}
@@ -388,14 +403,18 @@ export function BusinessSection({
                       </thead>
                       <tbody>
                         <tr>
-                          <th scope="row">Captured</th>
+                          <th scope="row">
+                            Gross volume (client payments captured)
+                          </th>
                           <td className="r num">{money(captured, currency)}</td>
                           <td className="r num">
                             {money(capturedBefore, currency)}
                           </td>
                         </tr>
                         <tr>
-                          <th scope="row">Platform fee</th>
+                          <th scope="row">
+                            Rosuno platform fees on those payments
+                          </th>
                           <td className="r num">{money(fee, currency)}</td>
                           <td className="r num">
                             {money(
@@ -412,11 +431,21 @@ export function BusinessSection({
                           </td>
                         </tr>
                         <tr>
+                          <th scope="row">Volume after refunds</th>
+                          <td className="r num">
+                            {money(captured - refunded, currency)}
+                          </td>
+                          <td className="r num">
+                            {money(
+                              capturedBefore - (figures.previous.refunded ?? 0),
+                              currency,
+                            )}
+                          </td>
+                        </tr>
+                        <tr>
                           <th scope="row">Captured payments</th>
                           <td className="r num">{payments}</td>
-                          <td className="r num">
-                            {figures.previous.payments ?? 0}
-                          </td>
+                          <td className="r num">{paymentsBefore}</td>
                         </tr>
                         <tr>
                           <th scope="row">Average per payment</th>
@@ -429,25 +458,26 @@ export function BusinessSection({
                                 )}
                           </td>
                           <td className="r num">
-                            {(figures.previous.payments ?? 0) === 0
+                            {paymentsBefore === 0
                               ? "—"
                               : money(
-                                  Math.round(
-                                    capturedBefore /
-                                      (figures.previous.payments ?? 1),
-                                  ),
+                                  Math.round(capturedBefore / paymentsBefore),
                                   currency,
                                 )}
                           </td>
                         </tr>
                       </tbody>
                     </table>
-                    <p>{change(captured, capturedBefore, days)}</p>
+                    <p>
+                      {change(captured, capturedBefore, days, (value) =>
+                        money(value, currency),
+                      )}
+                    </p>
                     <TrendChart
                       label={`Captured per day in ${currency} over ${rangeLabel}`}
                       unit={currency}
                       points={figures.trend}
-                      format={(value) => money(value, currency)}
+                      currency={currency}
                     />
                   </Panel>
                 );

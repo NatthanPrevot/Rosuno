@@ -30,7 +30,7 @@ import type {
   ClientRequestsView,
 } from "../application/participant-workspaces.ts";
 import { AppLink, ShellFrame } from "./app-link.tsx";
-import { PendingChip } from "./client-navigation-count.tsx";
+import { NavReveal, PendingChip } from "./client-navigation-count.tsx";
 import type { Tone } from "./design-system.tsx";
 import { LocalTime } from "./local-time.tsx";
 import { REQUEST_STATE_LABELS } from "./request-labels.ts";
@@ -235,6 +235,7 @@ export function ClientNavigation({
           {link.area === "consultations" ? <PendingChip /> : null}
         </AppLink>
       ))}
+      <NavReveal />
     </nav>
   );
 }

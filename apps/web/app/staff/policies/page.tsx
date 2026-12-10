@@ -39,6 +39,8 @@ import {
   resolveDocumentPolicy,
   resolveMaterialDisclosure,
 } from "../../../src/application/request-materials.ts";
+import { resolvePlatformDefaults } from "../../../src/application/staff-catalogs.ts";
+import { STAFF_CATALOG_SOURCES } from "../../../src/infrastructure/staff/staff-catalogs-adapter.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { STAFF_MATERIAL_SOURCES } from "../../../src/infrastructure/workspaces/request-materials-adapter.ts";
 import {
@@ -67,6 +69,8 @@ import {
   DevelopmentTestConfigurationForm,
 } from "./forms.tsx";
 import { DisclosureForm, DocumentPolicyForm } from "./disclosure-form.tsx";
+import { SettingRow } from "./setting-row.tsx";
+import { PlatformDefaultsPanel } from "./platform-defaults-panel.tsx";
 import { Period, statusOf } from "./policy-parts.tsx";
 
 export const metadata: Metadata = {
@@ -167,16 +171,20 @@ export default async function PolicyConfigurationPage({
     ? `/staff/policies?${filters.toString()}`
     : "/staff/policies";
   const groups = groupsOf(view.versions);
-  const disclosure = view.canChange
-    ? await resolveMaterialDisclosure(STAFF_MATERIAL_SOURCES)
-    : null;
-  const documentPolicy = view.canChange
-    ? await resolveDocumentPolicy(STAFF_MATERIAL_SOURCES)
-    : null;
+  // The platform defaults and each jurisdiction's readiness, on the first
+  // unfiltered page only; a global holder's view, absent for anyone else.
+  // Independent reads, started together.
+  const [defaults, disclosure, documentPolicy] = await Promise.all([
+    !filtered && view.pager.page === 1
+      ? resolvePlatformDefaults(STAFF_CATALOG_SOURCES)
+      : null,
+    view.canChange ? resolveMaterialDisclosure(STAFF_MATERIAL_SOURCES) : null,
+    view.canChange ? resolveDocumentPolicy(STAFF_MATERIAL_SOURCES) : null,
+  ]);
   return (
     <StaffFrame
-      title="Approvals"
-      subtitle="Policy versions: drafts, review, approval and their authority references."
+      title="Policies"
+      subtitle="The rules the marketplace runs on, who approved them and when they apply."
       lead={
         <p>{`Database environment: ${ENVIRONMENT_LABELS[view.environment]}.`}</p>
       }
@@ -189,34 +197,44 @@ export default async function PolicyConfigurationPage({
           can be created or changed until that is resolved.
         </Alert>
       )}
-      {disclosure !== null && disclosure.status === "ready" ? (
-        <Panel
-          id="material-disclosure-title"
-          title="Attorney access to client materials"
-        >
-          <p className="st-emd">
-            {disclosure.enabled
-              ? `On. After accepting a request, an attorney who has given the confirmation (version ${disclosure.version ?? "none"}) can open the client’s note, voice memo and documents.`
-              : "Off. Attorneys cannot open a client’s note, voice memo or documents."}
-          </p>
-          <DisclosureForm
-            enabled={disclosure.enabled}
-            version={disclosure.version}
-          />
-        </Panel>
+      {defaults !== null && defaults.status === "ready" ? (
+        <PlatformDefaultsPanel view={defaults} />
       ) : null}
-      {documentPolicy !== null && documentPolicy.status === "ready" ? (
-        <Panel
-          id="document-policy-title"
-          title="Documents a client can add to a booking"
-        >
-          <p className="st-emd">
-            {`Up to ${documentPolicy.limits.maxDocuments} documents of ${Math.round(documentPolicy.limits.maxBytes / 1000)} KB each. A client can remove a document until they send the request; removed documents are kept by the platform under its record-retention rules.`}
-          </p>
-          <DocumentPolicyForm
-            maxDocuments={documentPolicy.limits.maxDocuments}
-            maxKilobytes={Math.round(documentPolicy.limits.maxBytes / 1000)}
-          />
+      {(disclosure !== null && disclosure.status === "ready") ||
+      (documentPolicy !== null && documentPolicy.status === "ready") ? (
+        <Panel id="marketplace-controls-title" title="Marketplace controls">
+          {disclosure !== null && disclosure.status === "ready" ? (
+            <SettingRow
+              title="Attorney access to client materials"
+              value={disclosure.enabled ? "On" : "Off"}
+            >
+              <p className="st-emd">
+                {disclosure.enabled
+                  ? `After accepting a request, an attorney who has given the confirmation (version ${disclosure.version ?? "none"}) can open the client’s note, voice memo and documents.`
+                  : "Attorneys cannot open a client’s note, voice memo or documents."}
+              </p>
+              <DisclosureForm
+                enabled={disclosure.enabled}
+                version={disclosure.version}
+              />
+            </SettingRow>
+          ) : null}
+          {documentPolicy !== null && documentPolicy.status === "ready" ? (
+            <SettingRow
+              title="Documents a client can add to a booking"
+              value={`Up to ${documentPolicy.limits.maxDocuments} · ${Math.round(documentPolicy.limits.maxBytes / 1000)} KB each`}
+            >
+              <p className="st-emd">
+                A client can remove a document until they send the request;
+                removed documents are kept by the platform under its
+                record-retention rules.
+              </p>
+              <DocumentPolicyForm
+                maxDocuments={documentPolicy.limits.maxDocuments}
+                maxKilobytes={Math.round(documentPolicy.limits.maxBytes / 1000)}
+              />
+            </SettingRow>
+          ) : null}
         </Panel>
       ) : null}
       {/* DEV-001 release 6 pass 18f (RECONCILE 17-5): a new version is
@@ -228,7 +246,15 @@ export default async function PolicyConfigurationPage({
             capability for.
           </p>
         ) : (
-          <Disclosure summary="Create a draft policy version">
+          <Disclosure
+            summary="Create a draft policy version"
+            open={
+              view.policyTypes.some(
+                (option) => option.value === view.filter.type,
+              ) &&
+              view.scopes.some((option) => option.value === view.filter.scope)
+            }
+          >
             <BoundNotice
               complete={view.policyTypesComplete}
               noun="policy types"
@@ -246,6 +272,8 @@ export default async function PolicyConfigurationPage({
               developmentAllowed={view.developmentAllowed}
               regulatoryModes={view.regulatoryModes}
               areas={view.areas}
+              initialType={view.filter.type}
+              initialScope={view.filter.scope}
             />
           </Disclosure>
         )

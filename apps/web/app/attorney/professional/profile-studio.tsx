@@ -681,6 +681,21 @@ export function ProfileStudio({
               </button>
             ))}
           </div>
+          {facts.listed && facts.profileHref !== null ? (
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              onClick={() =>
+                window.open(
+                  facts.profileHref ?? "",
+                  "rosuno-phone-preview",
+                  "popup,width=390,height=844",
+                )
+              }
+            >
+              Open at phone size
+            </button>
+          ) : null}
         </div>
         <div className="rz-pstudio__stage" data-preview={preview}>
           {preview === "profile" ? (

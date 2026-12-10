@@ -99,10 +99,13 @@ export function ReconcileForm({
 export function RefundForm({
   payment,
   remaining,
+  full,
 }: {
   readonly payment: string;
   // What remains of each component, already formatted in its currency.
   readonly remaining: Readonly<Record<RefundComponent, string>>;
+  // The same amounts as plain decimals, for "Refund everything that remains".
+  readonly full: Readonly<Record<RefundComponent, string>>;
 }) {
   const [state, action, pending] = useActionState(
     announcedRefund,
@@ -113,6 +116,26 @@ export function RefundForm({
       <Stack gap="tight">
         <Outcome state={state} />
         <input type="hidden" name="payment" value={payment} />
+        <Cluster>
+          <button
+            type="button"
+            className="btn tertiary"
+            onClick={(event) => {
+              const form = event.currentTarget.form;
+              if (form === null) {
+                return;
+              }
+              for (const component of REFUND_COMPONENTS) {
+                const field = form.elements.namedItem(component);
+                if (field instanceof HTMLInputElement) {
+                  field.value = full[component];
+                }
+              }
+            }}
+          >
+            Refund everything that remains
+          </button>
+        </Cluster>
         {REFUND_COMPONENTS.map((component) => (
           <TextField
             key={component}

@@ -239,6 +239,8 @@ export type CatalogReads = {
   readonly overview: () => Promise<RowsResult>;
   // staff_jurisdiction_management(p_jurisdiction_id)
   readonly management: (jurisdictionId: string) => Promise<DocumentResult>;
+  // staff_platform_defaults_overview()
+  readonly platformDefaults: () => Promise<DocumentResult>;
   // staff_practice_area_library()
   readonly library: () => Promise<RowsResult>;
   // staff_practice_area_jurisdictions(p_practice_area_id)
@@ -638,6 +640,9 @@ export type ManagedPolicy = {
   readonly developmentOnly: boolean | null;
   readonly effectiveFrom: string | null;
   readonly parameters: unknown;
+  // True when the selected version is the platform default (the version for all jurisdictions) and not the
+  // jurisdiction's own override.
+  readonly inherited: boolean;
 };
 
 export type ManagedArea = {
@@ -673,12 +678,27 @@ export type JurisdictionManagement = {
   readonly modes: readonly ManagedMode[];
   readonly policies: readonly ManagedPolicy[];
   readonly areas: readonly ManagedArea[];
+  // Whether consultations are offered here now (the timing gate's answer);
+  // null when an older database does not report it.
+  readonly timingReady: boolean | null;
 };
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-function readPolicy(value: unknown): ManagedPolicy | null {
+function readPolicy(raw: unknown): ManagedPolicy | null {
+  // DEV-001 platform defaults: `inherited` (the selected version is the one for all jurisdictions) is optional, so a
+  // document without it reads as not inherited.
+  let value: unknown = raw;
+  let inherited: unknown = false;
+  if (isPlain(raw) && "inherited" in raw) {
+    const { inherited: flag, ...rest } = raw;
+    inherited = flag;
+    value = rest;
+  }
+  if (typeof inherited !== "boolean") {
+    return null;
+  }
   const f = readExact(value, [
     "type_code",
     "scope",
@@ -705,6 +725,7 @@ function readPolicy(value: unknown): ManagedPolicy | null {
     developmentOnly: f.get("development_only"),
     effectiveFrom: f.get("effective_from"),
     parameters: f.get("parameters"),
+    inherited,
   };
   if (
     !isOneOf(MANAGED_POLICY_TYPES, policy.typeCode) ||
@@ -791,7 +812,22 @@ export function readManagement(
   value: unknown,
   jurisdictionId: string,
 ): JurisdictionManagement | null {
-  const f = readExact(value, [
+  // timing_ready is optional (a database before the platform defaults
+  // migration does not report it); it is read first and stripped, so the
+  // exact-keys check still guards every other key.
+  let timingReady: boolean | null = null;
+  let exact: unknown = value;
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const { timing_ready: raw, ...rest } = value as Record<string, unknown>;
+    if (raw !== undefined) {
+      if (typeof raw !== "boolean") {
+        return null;
+      }
+      timingReady = raw;
+    }
+    exact = rest;
+  }
+  const f = readExact(exact, [
     "jurisdiction",
     "overview",
     "capabilities",
@@ -864,6 +900,7 @@ export function readManagement(
     modes: readModes,
     policies: readPolicies,
     areas: readAreas,
+    timingReady,
   });
 }
 
@@ -1271,6 +1308,135 @@ export async function resolveJurisdictionDirectory(
       rows: read,
       complete: read.length < OVERVIEW_BOUND,
     });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// --- The platform defaults overview -----------------------------------------
+
+export type PlatformDefaultVersion = {
+  readonly id: string;
+  readonly label: string;
+  readonly status: string;
+  readonly developmentOnly: boolean;
+  readonly effectiveFrom: string;
+  readonly effectiveUntil: string | null;
+  readonly inEffect: boolean;
+};
+export type PlatformDefaultsJurisdiction = {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly lifecycleState: string;
+  readonly inherited: boolean;
+  readonly hasSelection: boolean;
+  readonly timingReady: boolean;
+};
+export type PlatformDefaultsView =
+  | Refusal
+  | {
+      readonly status: "ready";
+      readonly defaults: readonly PlatformDefaultVersion[];
+      readonly jurisdictions: readonly PlatformDefaultsJurisdiction[];
+    };
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readPlatformDefaults(value: unknown): {
+  defaults: PlatformDefaultVersion[];
+  jurisdictions: PlatformDefaultsJurisdiction[];
+} | null {
+  const root = record(value);
+  if (
+    root === null ||
+    !Array.isArray(root.defaults) ||
+    !Array.isArray(root.jurisdictions)
+  ) {
+    return null;
+  }
+  const defaults: PlatformDefaultVersion[] = [];
+  for (const item of root.defaults) {
+    const r = record(item);
+    if (
+      r === null ||
+      !isUuid(r.id) ||
+      typeof r.label !== "string" ||
+      typeof r.status !== "string" ||
+      typeof r.development_only !== "boolean" ||
+      typeof r.in_effect !== "boolean" ||
+      typeof r.effective_from !== "string" ||
+      !(r.effective_until === null || typeof r.effective_until === "string")
+    ) {
+      return null;
+    }
+    defaults.push({
+      id: r.id,
+      label: r.label,
+      status: r.status,
+      developmentOnly: r.development_only,
+      effectiveFrom: r.effective_from,
+      effectiveUntil: r.effective_until,
+      inEffect: r.in_effect,
+    });
+  }
+  const jurisdictions: PlatformDefaultsJurisdiction[] = [];
+  for (const item of root.jurisdictions) {
+    const r = record(item);
+    if (
+      r === null ||
+      !isUuid(r.id) ||
+      typeof r.name !== "string" ||
+      typeof r.code !== "string" ||
+      typeof r.lifecycle_state !== "string" ||
+      typeof r.inherited !== "boolean" ||
+      typeof r.has_selection !== "boolean" ||
+      typeof r.timing_ready !== "boolean"
+    ) {
+      return null;
+    }
+    jurisdictions.push({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      lifecycleState: r.lifecycle_state,
+      inherited: r.inherited,
+      hasSelection: r.has_selection,
+      timingReady: r.timing_ready,
+    });
+  }
+  return { defaults, jurisdictions };
+}
+
+// For a global policy-configuration holder only: any other caller, or a read
+// that does not add up, gets no panel (never an error page).
+export async function resolvePlatformDefaults(
+  sources: CatalogSources,
+): Promise<PlatformDefaultsView> {
+  try {
+    const staff = await verifiedStaffWithAny(
+      sources.staff,
+      "manage_policy_configuration",
+    );
+    const reads = await readsFor(sources, staff);
+    if (!isReads(reads)) {
+      return reads;
+    }
+    const document = documentOf(await attempt(() => reads.platformDefaults()));
+    if (document === null) {
+      return UNAVAILABLE;
+    }
+    if (document.value === null) {
+      return DENIED;
+    }
+    const read = readPlatformDefaults(document.value);
+    return read === null
+      ? UNAVAILABLE
+      : Object.freeze({ status: "ready", ...read });
   } catch {
     return UNAVAILABLE;
   }

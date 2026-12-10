@@ -1107,7 +1107,9 @@ export function readBusinessAnalytics(
     }
   }
   // The counted sections come whole or the read is refused: every dimension
-  // for both periods, and one trend point per day of the window.
+  // for both periods, and the trend's days: the window's days plus the
+  // (partly covered) day the window starts on, as the database's own series
+  // runs from that day through today.
   for (const [name, list] of Object.entries(BUSINESS_COUNTS)) {
     for (const period of ["current", "previous"] as const) {
       if (Object.keys(sections[name][period]).length !== list.length) {
@@ -1115,7 +1117,7 @@ export function readBusinessAnalytics(
       }
     }
   }
-  if (requestsTrend.length !== days || completedTrend.length !== days) {
+  if (requestsTrend.length !== days + 1 || completedTrend.length !== days + 1) {
     return null;
   }
   return Object.freeze({

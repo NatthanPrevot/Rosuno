@@ -76,7 +76,7 @@ export function describeHeartbeat(
           state.instant.expiresAt ?? "",
           "time",
           timeZone,
-        )} · renews while a signed-in Rosuno workspace stays connected.`;
+        )} · stays on while you’re signed in.`;
         // DEV-001 release 6 staging fixes (P4 4.9; ATT CD-C1…C3 and TNL):
         // the server's derived state first: why Talk Now is paused, else its
         // status label.

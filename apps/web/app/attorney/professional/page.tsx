@@ -159,6 +159,12 @@
 //   panel on the Overview.
 
 import type { Metadata } from "next";
+import {
+  resolveIdentityStep,
+  type IdentityEntry,
+} from "../../../src/application/attorney-identity.ts";
+import { IDENTITY_SOURCES } from "../../../src/infrastructure/professional/identity-adapter.ts";
+import { IdentityCard } from "../identity/forms.tsx";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -677,10 +683,12 @@ function ApplicationWizard({
   account,
   requests,
   choices,
+  identity,
   photo,
   tab,
   testEnvironment,
 }: {
+  readonly identity: readonly IdentityEntry[];
   readonly view: ReadyView;
   readonly areas: Overview;
   readonly history: Awaited<ReturnType<typeof resolveApplicationHistory>>;
@@ -811,6 +819,16 @@ function ApplicationWizard({
           },
         ]
       : []),
+    ...identity
+      .filter(
+        (e) =>
+          e.item === null ||
+          (e.item.state !== "accepted" && e.item.state !== "submitted"),
+      )
+      .map((e) => ({
+        text: `Add your identity document for ${e.jurisdictionName}`,
+        href: sectionHref("credentials"),
+      })),
     ...(areasReady.status === "none"
       ? [
           {
@@ -1250,6 +1268,23 @@ function ApplicationWizard({
               </StickyDisclosure>
             )
           ) : null}
+          {identity.length === 0 ? null : (
+            <>
+              <h3 className="h4 rz-ap-subh" id="identity">
+                Identity check
+              </h3>
+              <p className="sm muted">
+                Where you&apos;re licensed, some states ask for proof of
+                identity. It&apos;s kept private and only the staff reviewing
+                your application can open it.
+              </p>
+              <ol className="rz-creds">
+                {identity.map((entry) => (
+                  <IdentityCard key={entry.jurisdictionId} entry={entry} />
+                ))}
+              </ol>
+            </>
+          )}
         </>
       ) : null}
       {current === "practice-areas" ? (
@@ -1750,12 +1785,15 @@ export default async function ProfessionalSetupPage({
     STUDIO_TABS.find((value) => value === tabValue) ?? "basics";
   const testEnvironment = isPreProductionEnvironment();
   if (view.stage !== "approved") {
-    const [standing, choices] = await Promise.all([
+    const [standing, choices, identityView] = await Promise.all([
       resolveAccountStanding(ACCOUNT_STANDING_SOURCES),
       // DEV-001 release 6 (pass 17c1): the licence types and types of cover
       // staff configured.
       resolveCredentialChoices(ATTORNEY_PROFESSIONAL_SOURCES),
+      resolveIdentityStep(IDENTITY_SOURCES),
     ]);
+    const identity =
+      identityView.status === "ready" ? identityView.entries : [];
     const withDocuments =
       areas.status === "ready"
         ? areas.requests
@@ -1791,6 +1829,7 @@ export default async function ProfessionalSetupPage({
         }
         requests={requests}
         choices={choices}
+        identity={identity}
         photo={photo}
         tab={tab}
         testEnvironment={testEnvironment}

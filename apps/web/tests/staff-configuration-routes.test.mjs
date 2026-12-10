@@ -143,7 +143,9 @@ const CONFIGURATION_FILES = [
   // module the policy forms draw) and the policy pages' shared parts (a
   // server module drawing what the pages' own use cases answered).
   "app/staff/policies/parameter-editor.tsx",
+  "app/staff/policies/platform-defaults-panel.tsx",
   "app/staff/policies/policy-parts.tsx",
+  "app/staff/policies/setting-row.tsx",
 ];
 
 // MVP-001 S11: the completion workspaces' staff files.
@@ -247,6 +249,9 @@ const CATALOG_SOURCED_PAGES = [
   "app/staff/catalog/page.tsx",
   "app/staff/jurisdictions/[jurisdiction]/page.tsx",
   "app/staff/jurisdictions/page.tsx",
+  // DEV-001 platform operational defaults: the policies page also reads the
+  // platform defaults overview.
+  "app/staff/policies/page.tsx",
 ];
 const CATALOG_IMPORT =
   /import \{ STAFF_CATALOG_SOURCES \} from "(?:\.\.\/)+src\/infrastructure\/staff\/staff-catalogs-adapter\.ts";/;
@@ -1159,6 +1164,9 @@ export const DISCOVERY_SOURCES = Object.freeze({ reads: async () => null });
 // DEV-001 release 5 (pass 16b): the practice-area reviews the record
 // decides in place, answering nothing usable here.
 export const STAFF_PRACTICE_AREA_SOURCES = Object.freeze({});
+// DEV-001 (application identity): the jurisdiction's identity setting and the
+// record's identity items, answering nothing usable here (unavailable).
+export const STAFF_IDENTITY_SOURCES = Object.freeze({});
 // DEV-001 pass 6: the staff dashboard's reads, given by the test.
 export const STAFF_DASHBOARD_SOURCES = {
   get staff() { return delegate; },
@@ -1264,6 +1272,11 @@ const ACTION_NAMES = [
   ...codeOf(read("app/staff/verification/practice-areas/actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
   ),
+  // DEV-001 (application identity): the identity setting's and decision's
+  // actions.
+  ...codeOf(read("app/staff/verification/identity-actions.ts")).matchAll(
+    /^export async function (\w+)\(/gm,
+  ),
   // DEV-001 release 6 (pass 18c): the reference catalogs' actions.
   ...codeOf(read("app/staff/catalog-actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
@@ -1330,6 +1343,8 @@ function targetOf(from, specifier) {
     path === "src/infrastructure/discovery/discovery-adapter.ts" ||
     // DEV-001 release 5 (pass 16b): the record's practice-area reviews.
     path === "src/infrastructure/staff/staff-practice-area-adapter.ts" ||
+    // DEV-001 (application identity): the identity step's staff sources.
+    path === "src/infrastructure/staff/staff-identity-adapter.ts" ||
     // DEV-001 release 6 (pass 18c): the reference catalogs' sources.
     path === "src/infrastructure/staff/staff-catalogs-adapter.ts" ||
     // DEV-001: the booking materials disclosure switch's sources.
@@ -1355,6 +1370,9 @@ function targetOf(from, specifier) {
     // DEV-001 release 5 (pass 16b): the practice-area review's actions,
     // which the record's inline decisions post to.
     path === "app/staff/verification/practice-areas/actions.ts" ||
+    // DEV-001 (application identity): the identity setting's and decision's
+    // actions.
+    path === "app/staff/verification/identity-actions.ts" ||
     // DEV-001 release 6 (pass 18c): the reference catalogs' actions.
     path === "app/staff/catalog-actions.ts" ||
     // DEV-001: the booking materials disclosure switch's action.

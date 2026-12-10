@@ -120,8 +120,12 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
       "scheduling",
       "scheduling",
       "Scheduling",
-      "jurisdiction",
+      "global",
       false,
+      // DEV-001 platform defaults: this is the platform operational default
+      // (the version for all jurisdictions): every jurisdiction without a
+      // scheduling version of its own inherits it (policy_select_version), so
+      // no per-jurisdiction copy is created.
       // DEV-001 release 6 staging fixes (P4): the scheduling model's
       // reference values (spec section 7; the owner adopted them as Staging
       // configuration on 2026-12-07; development values only, never code

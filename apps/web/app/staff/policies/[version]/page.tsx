@@ -46,6 +46,7 @@ import {
   POLICY_STATUS_LABELS,
   recordedStateLabel,
 } from "../../../../src/presentation/staff-configuration-labels.ts";
+import { TryAmounts } from "../../../../src/presentation/try-amounts.tsx";
 import { TechnicalDetails } from "../../../../src/presentation/staff-record.tsx";
 import {
   Block,
@@ -130,7 +131,6 @@ export default async function PolicyVersionPage({
       <Block title="Policy version">
         <KeyValues
           items={[
-            ["Policy type", v.type],
             ["Scope", v.jurisdiction],
             [
               "Regulatory mode",
@@ -140,7 +140,6 @@ export default async function PolicyVersionPage({
                   ? "A regulatory mode (its name could not be shown)"
                   : v.regulatoryMode,
             ],
-            ["Version label", v.label],
             [
               "Status",
               v.developmentOnly ? DEVELOPMENT_TEST_POLICY : status.label,
@@ -184,6 +183,32 @@ export default async function PolicyVersionPage({
           ]}
         />
       </Block>
+      {changes && view.transitions.length > 0 ? (
+        <Block title="Lifecycle">
+          {view.transitions.includes("approved") &&
+          !view.hasVerifiedReference ? (
+            <Alert tone="information">
+              Approval needs at least one authority reference verified by staff,
+              and an effective start.
+            </Alert>
+          ) : null}
+          {view.transitions.includes("approved") && !approvable ? (
+            <Alert tone="warning" title="Not ready for approval" role="status">
+              The settings above don&apos;t pass the database&apos;s approval
+              check yet (see the list under Settings); approval would be refused
+              until they are revised.
+            </Alert>
+          ) : null}
+          {view.transitions.map((target) => (
+            <TransitionPolicyForm
+              key={target}
+              version={v.id}
+              expectedUpdatedAt={v.updatedAt}
+              target={target}
+            />
+          ))}
+        </Block>
+      ) : null}
       <Block title="Settings">
         <SettingsSummary
           typeCode={v.typeCode}
@@ -224,6 +249,7 @@ export default async function PolicyVersionPage({
           />
         </TechnicalDetails>
       </Block>
+      <TryAmounts typeCode={v.typeCode} parameters={v.parameters} />
       {view.predecessor === null ? null : (
         <Block title={`Changes from ${view.predecessor.label}`}>
           <SettingsDiff
@@ -315,32 +341,6 @@ export default async function PolicyVersionPage({
           </>
         ) : null}
       </Block>
-      {changes && view.transitions.length > 0 ? (
-        <Block title="Lifecycle">
-          {view.transitions.includes("approved") &&
-          !view.hasVerifiedReference ? (
-            <Alert tone="information">
-              Approval needs at least one authority reference verified by staff,
-              and an effective start.
-            </Alert>
-          ) : null}
-          {view.transitions.includes("approved") && !approvable ? (
-            <Alert tone="warning" title="Not ready for approval" role="status">
-              The settings above don&apos;t pass the database&apos;s approval
-              check yet (see the list under Settings); approval would be refused
-              until they are revised.
-            </Alert>
-          ) : null}
-          {view.transitions.map((target) => (
-            <TransitionPolicyForm
-              key={target}
-              version={v.id}
-              expectedUpdatedAt={v.updatedAt}
-              target={target}
-            />
-          ))}
-        </Block>
-      ) : null}
       {(changes && view.canEnd) || (changes && view.canSucceed) ? (
         <Block title="End or succeed">
           {changes && view.canEnd ? (

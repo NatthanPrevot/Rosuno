@@ -92,6 +92,47 @@ html.rz-modal-open {
     overflow: visible;
     flex: none;
   }
+  /* The booking panel follows the header and key facts, ahead of the longer
+     reading (about, areas, licensing, reviews): the decision and the action
+     are within the first screen or two. */
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l {
+    display: contents;
+  }
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l > * {
+    order: 3;
+    margin-left: 18px;
+    margin-right: 18px;
+  }
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l > .pm2-head {
+    margin-top: 20px;
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l > .pm2-sec:last-child,
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l > :last-child {
+    margin-bottom: 28px;
+  }
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l > .pm2-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 18px;
+  }
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l > .pm2-head {
+    order: 0;
+  }
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-l > .pm2-facts {
+    order: 1;
+  }
+  .rz .rz-profile .pm2.rz-pfv-page > .pm2-r {
+    order: 2;
+  }
+  .rz .rz-profile .pm2-head h1,
+  .rz .rz-profile .pm2-head .h2 {
+    font-size: 28px !important;
+    line-height: 1.1;
+  }
+  .rz .rz-profile .pm2-r .dur {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
   .rz .rz-profile .pm2-r {
     flex: none;
     min-height: auto;

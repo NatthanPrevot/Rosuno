@@ -1863,6 +1863,135 @@
   margin: 0;
 }
 
+/* The short "what is left to do" list on a jurisdiction page. */
+.st-nextsteps {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+/* A setting as one line: name, current value, Change. The form opens in place. */
+.W.st .st-setting {
+  border-top: 1px solid var(--line, #e6e3dc);
+}
+.W.st .st-setting:first-of-type {
+  border-top: 0;
+}
+.W.st .st-setting > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  cursor: pointer;
+  list-style: none;
+}
+.W.st .st-setting > summary::-webkit-details-marker {
+  display: none;
+}
+.W.st .st-setting-t {
+  font-weight: 500;
+}
+.W.st .st-setting-v {
+  color: var(--muted, #6b675e);
+  text-align: right;
+}
+.W.st .st-setting-a {
+  font-size: 0.875rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line, #d8d4cb);
+  border-radius: 999px;
+}
+.W.st .st-setting[open] > summary .st-setting-a {
+  background: var(--ink, #14130f);
+  color: #fff;
+  border-color: transparent;
+}
+.W.st .st-setting > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.W.st .st-setting-body {
+  padding: 0 0 1rem;
+}
+@media (max-width: 640px) {
+  .W.st .st-setting > summary {
+    grid-template-columns: 1fr auto;
+  }
+  .W.st .st-setting-v {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: left;
+  }
+  .W.st .st-setting-a {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* Period presets for a report: quick choices first, the custom form behind one disclosure. */
+.W.st .st-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.75rem;
+}
+.W.st .st-preset {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line, #d8d4cb);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  text-decoration: none;
+  color: inherit;
+}
+.W.st .st-preset.on {
+  background: var(--ink, #14130f);
+  color: #fff;
+  border-color: transparent;
+}
+.W.st .st-presets-now {
+  margin-left: auto;
+  color: var(--muted, #6b675e);
+  font-size: 0.875rem;
+}
+
+/* The payment record: the money in words, then the actions as buttons. */
+.W.st .st-payhero {
+  margin: 8px 0 4px;
+}
+.W.st .st-payacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 8px;
+}
+.W.st .st-payacts > .st-act-details[open] {
+  flex: 1 1 100%;
+}
+.W.st .st-act-primary > summary {
+  background: var(--ink);
+  color: #fff;
+  box-shadow: none;
+}
+.W.st .st-act-primary[open] > summary {
+  background: var(--ink);
+}
+
+/* The fee calculation preview: the two amounts people look for stand out. */
+.W.st .st-fee-preview .fld {
+  margin-bottom: 12px;
+  max-width: 260px;
+}
+.W.st .st-fee-lines .st-fee-total dt,
+.W.st .st-fee-lines .st-fee-total dd {
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 14px;
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

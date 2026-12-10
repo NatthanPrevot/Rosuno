@@ -11,7 +11,13 @@
 // page's navigation shows it through PendingChip; nothing is counted, read,
 // stored or decided here, and without a count no chip is shown.
 
-import { createContext, useContext, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 
 const PendingCount = createContext<string | null>(null);
 
@@ -48,4 +54,25 @@ export function PendingPill() {
   return pending === null ? null : (
     <span className="pill pending rz-hdr-pend">{`${pending} pending`}</span>
   );
+}
+
+// Brings the current page's link into view inside the navigation when it
+// scrolls sideways on a phone, so the person sees where they are. It moves
+// only that navigation, never the page.
+export function NavReveal() {
+  const marker = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const nav = marker.current?.parentElement ?? null;
+    const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav === null || nav === undefined || !current) {
+      return;
+    }
+    if (nav.scrollWidth <= nav.clientWidth) {
+      return;
+    }
+    const target =
+      current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+    nav.scrollLeft = Math.max(0, target);
+  }, []);
+  return <span ref={marker} hidden />;
 }
