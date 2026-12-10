@@ -201,7 +201,7 @@ function SideForm({
               type="file"
               accept="application/pdf,image/png,image/jpeg"
               label={held === null ? "Choose a file" : "Replace the file"}
-              hint="A PDF, PNG or JPEG file of at most 1 MB. Only you and the staff reviewing your application can open it."
+              hint="A PDF, PNG or JPEG of at most 1 MB."
               required
               errors={errorsOf(state, "document")}
               onChange={(event) => {

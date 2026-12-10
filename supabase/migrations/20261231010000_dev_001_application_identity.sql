@@ -195,7 +195,7 @@ $function$;
 create function public.attorney_identity_state()
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = pg_catalog, pg_temp
 as $function$

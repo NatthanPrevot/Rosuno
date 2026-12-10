@@ -275,7 +275,12 @@ export function readStaffIdentityItems(
         dateOfBirth: typeof dob === "string" ? dob : null,
         state: state as IdentityItemState,
         staffNote: typeof note === "string" ? note : null,
-        documents: Object.freeze(documents),
+        // The front first, then the back.
+        documents: Object.freeze(
+          documents.sort((a, b) =>
+            a.side === b.side ? 0 : a.side === "front" ? -1 : 1,
+          ),
+        ),
       }),
     );
   }
