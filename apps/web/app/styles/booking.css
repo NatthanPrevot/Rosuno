@@ -125,9 +125,13 @@ html.rz-modal-open {
   .rz .rz-profile .pm2.rz-pfv-page > .pm2-r {
     order: 2;
   }
-  .rz .rz-profile .pm2-head h1 {
-    font-size: 28px;
+  .rz .rz-profile .pm2-head h1,
+  .rz .rz-profile .pm2-head .h2 {
+    font-size: 28px !important;
     line-height: 1.1;
+  }
+  .rz .rz-profile .pm2-r .dur {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   }
   .rz .rz-profile .pm2-r {
     flex: none;
