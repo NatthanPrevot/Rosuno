@@ -260,7 +260,7 @@ export const STATE_LABELS: Readonly<Record<string, string>> = Object.freeze({
 // ---------------------------------------------------------------------------
 
 export const FINANCE_SUMMARY_INTRO =
-  "Totals from the append-only ledger for the chosen period (whole UTC days, the last day included, at most 366 days). Read-only.";
+  "Totals from the payment ledger for the chosen period (whole UTC days, the last day included, at most 366 days). Read-only.";
 
 export const ENTRY_TYPE_LABELS: Readonly<Record<string, string>> =
   Object.freeze({

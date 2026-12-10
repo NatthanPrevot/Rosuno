@@ -289,7 +289,7 @@ export function partiesText(parties: PaymentParties | null): string {
 }
 
 export const FINANCE_INTRO =
-  "Payments as Rosuno records them. Provider events are observations; a disagreement opens a reconciliation exception for review and is never corrected silently.";
+  "Payments as Rosuno records them. If the payment provider disagrees, a payment review is opened and nothing is corrected silently.";
 
 export const REFUND_NOTE =
   "Choose how much of each component to refund (at most what remains of it) and give a reason. Whether a refund is owed is decided by the applicable refund policy, not by this form; the payment's refund policy version is recorded with the request.";
