@@ -616,6 +616,15 @@ export function JurisdictionManagementPage({
                       : `/staff/policies?type=${type}&scope=${j.id}`,
                   link: "Open in Policies",
                 })),
+              ...(overview.requiredGates === 0
+                ? [
+                    {
+                      text: "No launch gate is defined yet. Ready needs at least one required gate, passed.",
+                      href: `/staff/launch/${j.id}`,
+                      link: "Launch gates",
+                    },
+                  ]
+                : []),
               ...(overview.requiredGates > overview.passedGates
                 ? [
                     {
